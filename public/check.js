@@ -21,7 +21,7 @@ const rules = items.map((li) => ({
 }));
 const byId = new Map(items.map((li) => [li.dataset.id, li]));
 
-let answers = {}; // { ruleId: 'yes' | 'no' | 'unsure' }, in memory only
+let answers = new Map(); // ruleId -> 'yes' | 'no' | 'unsure', in memory only (a Map, so any rule id is a safe key)
 
 const ANSWER_LABELS = { yes: 'Yes', no: 'No', unsure: 'Not sure' };
 const REASONS = {
@@ -55,7 +55,7 @@ items.forEach((li, index) => {
     input.value = value;
     input.autocomplete = 'off';
     input.addEventListener('change', () => {
-      answers[li.dataset.id] = value;
+      answers.set(li.dataset.id, value);
       clearResult(); // a result for older answers would be stale
     });
     label.append(input, el('span', undefined, ANSWER_LABELS[value]));
@@ -64,7 +64,7 @@ items.forEach((li, index) => {
 });
 
 function startOver() {
-  answers = {};
+  answers = new Map();
   for (const input of document.querySelectorAll('.answers input')) input.checked = false;
   clearResult();
 }
@@ -84,7 +84,9 @@ function ruleNode(id, result, showReasons) {
   const li = byId.get(id);
   const node = el('li', 'decider');
   node.append(el('p', 'value', li.dataset.requirement));
-  node.append(el('p', 'caption', `Your answer: ${ANSWER_LABELS[answers[id]] ?? 'Not answered'}`));
+  // Show the question the person actually answered: for a "no" requirement, the requirement text alone would read backwards.
+  const question = li.querySelector('.q-text').textContent;
+  node.append(el('p', 'caption', `${question} — Your answer: ${ANSWER_LABELS[answers.get(id)] ?? 'Not answered'}`));
   if (showReasons) {
     const ul = el('ul', 'reasons');
     for (const reason of result.rules[id].reasons) ul.append(el('li', undefined, REASONS[reason]));

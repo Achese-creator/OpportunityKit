@@ -2,7 +2,8 @@
 // and by the tests, so both run exactly the same code. No I/O, no storage, no network.
 //
 // rules:   [{ id, mandatory, ambiguous, passing_answer: 'yes'|'no', any_group: string|null, status: 'verified'|'unverified' }]
-// answers: { [ruleId]: 'yes' | 'no' | 'unsure' }   (a missing key means unanswered)
+// answers: a Map of ruleId -> 'yes' | 'no' | 'unsure' (a plain object also works); a missing id means unanswered.
+//          Rule ids come from the AI, so they are only ever looked up as own keys, never through the prototype.
 
 export const PASS = 'PASS';
 export const FAIL = 'FAIL';
@@ -32,9 +33,10 @@ export function ruleState(rule, answer) {
  *  groups:   mandatory rules only: [{ key, ruleIds, state }]
  *  deciding: ids of the rules that decided the overall result
  */
-export function evaluate(rules, answers = {}) {
-  const states = {};
-  for (const rule of rules) states[rule.id] = ruleState(rule, answers[rule.id]);
+export function evaluate(rules, answers = new Map()) {
+  const answerFor = (id) => (answers instanceof Map ? answers.get(id) : Object.hasOwn(answers, id) ? answers[id] : undefined);
+  const states = Object.create(null); // no prototype, so an id like "constructor" or "__proto__" is an ordinary key
+  for (const rule of rules) states[rule.id] = ruleState(rule, answerFor(rule.id));
 
   // Mandatory rules sharing an any_group are alternatives and form one group. A mandatory rule
   // without a group is a group of its own. Non-mandatory rules are ignored from here on.

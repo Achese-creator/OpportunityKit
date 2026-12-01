@@ -699,8 +699,9 @@ describe('L. security and isolation', () => {
 });
 
 describe('parseExtraction', () => {
-  test('accepts a fenced reply, lower-cases type, treats a bare null field as not stated', () => {
-    const reply = '```json\n' + JSON.stringify({ ...GOOD, ...ANALYSIS, type: { value: ' Fellowship ', quote: 'Tech Fellowship' }, organisation: null }) + '\n```';
+  // Changed on purpose (corrections patch): a bare null field is no longer accepted; the field must be {value, quote}.
+  test('accepts a fenced reply, lower-cases type, and a field with both keys null is not stated', () => {
+    const reply = '```json\n' + JSON.stringify({ ...GOOD, ...ANALYSIS, type: { value: ' Fellowship ', quote: 'Tech Fellowship' }, organisation: { value: null, quote: null } }) + '\n```';
     const out = parseExtraction(reply);
     expect(out.fields.type.value).toBe('fellowship');
     expect(out.fields.organisation).toEqual({ value: null, quote: null });
@@ -881,7 +882,8 @@ describe('eligibility extraction is validated strictly', () => {
     const empty = parseExtraction(mutate({ rules: [], documents: [] }));
     expect(empty.rules).toEqual([]);
     expect(empty.documents).toEqual([]);
-    const odd = parseExtraction(mutate({ rules: [{ ...R1, passing_answer: ' YES ', any_group: '  ' }] }));
+    // Changed on purpose (corrections patch): a blank any_group is now rejected; only explicit null means "no group".
+    const odd = parseExtraction(mutate({ rules: [{ ...R1, passing_answer: ' YES ', any_group: null }] }));
     expect(odd.rules[0].passing_answer).toBe('yes');
     expect(odd.rules[0].any_group).toBeNull();
     expect(parseExtraction(mutate({ fees: { value: '$25 application fee', quote: 'x' } })).fees.value).toBe('$25 application fee');
@@ -1147,7 +1149,8 @@ describe('answers stay in the browser', () => {
   test('answers are dropped when the page comes back from the page cache and on Start over', () => {
     expect(check).toContain("addEventListener('pageshow'");
     expect(check).toContain('event.persisted');
-    expect(check).toMatch(/function startOver\(\) \{\s*answers = \{\};/);
+    // Changed on purpose (corrections patch): answers are a Map now. Start over is also run for real further down.
+    expect(check).toMatch(/function startOver\(\) \{\s*answers = new Map\(\);/);
     expect(check).toContain('input.checked = false');
     expect(check).toContain("input.autocomplete = 'off'");
   });
