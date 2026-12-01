@@ -2,7 +2,8 @@ import Anthropic from '@anthropic-ai/sdk';
 
 const BROKER = process.env.SANTAI_AI_BASE_URL;
 const TOKEN = process.env.SANTAI_AI_TOKEN;   // identifies this app; not a provider key
-const broker = new Anthropic({ baseURL: BROKER, apiKey: TOKEN });
+// maxRetries 0: the SDK would otherwise silently repeat failed calls, which would break "one AI call per attempt".
+const broker = new Anthropic({ baseURL: BROKER, apiKey: TOKEN, maxRetries: 0 });
 // Only used if the author switches this app to their own key.
 const OWN_KEY_MODEL = 'claude-haiku-5-5';
 
@@ -20,16 +21,16 @@ async function currentProvider() {
   return path.provider;
 }
 
-export async function complete(system: string, messages: Turn[]): Promise<string> {
+export async function complete(system: string, messages: Turn[], opts: { signal?: AbortSignal } = {}): Promise<string> {
   let msg: Anthropic.Message;
   if ((await currentProvider()) === 'own_key') {
     const key = process.env.ANTHROPIC_API_KEY;
     // Never fall back to the broker here: that would bill the owner for a path they switched off.
     if (!key) throw new AiUnavailable("The app is set to your own API key, but ANTHROPIC_API_KEY isn't set (in the preview it also needs the secret's 'Use in the preview too' switch).");
-    msg = await new Anthropic({ apiKey: key }).messages.create({ model: OWN_KEY_MODEL, max_tokens: 1024, system, messages });
+    msg = await new Anthropic({ apiKey: key, maxRetries: 0 }).messages.create({ model: OWN_KEY_MODEL, max_tokens: 1024, system, messages }, { signal: opts.signal });
   } else {
     // The broker runs every call on the app's set model; this id is a placeholder.
-    msg = await broker.messages.create({ model: 'anthropic-claude-bedrock-haiku5.5', max_tokens: 1024, system, messages });
+    msg = await broker.messages.create({ model: 'anthropic-claude-bedrock-haiku5.5', max_tokens: 1024, system, messages }, { signal: opts.signal });
   }
   return msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
 }

@@ -3,51 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Platform validation</title>
+  <title>OpportunityKit</title>
+  <meta name="description" content="Turn long opportunity announcements into clear, shareable briefs with source evidence.">
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <h1>Platform validation</h1>
-  <form id="form">
-    <label for="text">Text to analyze (max 6,000 characters)</label><br>
-    <textarea id="text" name="text" rows="12" cols="80" maxlength="6000" required></textarea><br>
-    <button type="submit">Submit</button>
-  </form>
-  <p id="message" role="status"></p>
-  <p>Record: <a id="record" href="#"></a></p>
-  <pre id="result"></pre>
+  <main class="wrap">
+    <header class="hero">
+      <h1 class="brand big-brand">OpportunityKit</h1>
+      <p class="tagline">Paste once. Your whole group knows who can apply.</p>
+      <p class="lede">Turn long opportunity announcements into clear, shareable briefs with source evidence.</p>
+    </header>
 
-  <script>
-    const form = document.getElementById('form');
-    const message = document.getElementById('message');
-    const record = document.getElementById('record');
-    const result = document.getElementById('result');
+    <form id="form" novalidate>
+      <label class="label" for="text">Opportunity announcement</label>
+      <textarea id="text" rows="12" autocomplete="off" placeholder="Paste the full announcement here" aria-describedby="counter note message"></textarea>
+      <p id="counter" class="counter">0 / 15,000</p>
+      <button type="submit" class="btn" id="submit">Create opportunity brief</button>
+      <p id="message" class="message" role="status" aria-live="polite"></p>
+    </form>
 
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      message.textContent = 'Analyzing…';
-      record.textContent = '';
-      record.removeAttribute('href');
-      result.textContent = '';
-      const text = document.getElementById('text').value;
-      try {
-        const res = await fetch('/api/analyze', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          message.textContent = `Error ${res.status}: ${data.error}`;
-          return;
-        }
-        message.textContent = 'Saved.';
-        record.textContent = location.origin + data.url;
-        record.href = data.url;
-        result.textContent = JSON.stringify({ title: data.title, deadline: data.deadline, deadline_quote: data.deadline_quote }, null, 2);
-      } catch {
-        message.textContent = 'Request failed.';
-      }
-    });
-  </script>
+    <p id="note" class="note">Briefs are public to anyone with the link. Don't paste private information.</p>
+  </main>
+  <script src="/home.js"></script>
 </body>
 </html>
