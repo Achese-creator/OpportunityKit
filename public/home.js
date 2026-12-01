@@ -44,9 +44,9 @@ form.addEventListener('submit', async (event) => {
   if (value.length > MAX) { updateCounter(); text.focus(); return; }
 
   setBusy(true);
-  say('Reading the announcement. This can take up to a minute.');
+  say('Reading the announcement. This can take a minute or two.');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90000);
+  const timer = setTimeout(() => controller.abort(), 120000);
   try {
     const res = await fetch('/api/briefs', {
       method: 'POST',

@@ -7,8 +7,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createApp, MAX_CHARS } from '../app';
-import { checkLink, normalizeText, parseExtraction, verifyQuote } from '../extract';
+import { FIELD_KEYS, SYSTEM_PROMPT, checkLink, normalizeText, parseExtraction, verifyQuote } from '../extract';
 import { whatsappHref, whatsappMessage } from '../public/share.js';
+import { evaluate } from '../public/eligibility.js';
 
 const ROOT = join(import.meta.dir, '..');
 const PUBLIC = join(ROOT, 'public');
@@ -34,6 +35,22 @@ const GOOD: Fields = {
 };
 const NONE = { value: null, quote: null };
 
+// Eligibility part of the stubbed reply (format version 2), matching the announcement above.
+const ANALYSIS = {
+  rules: [
+    { id: 'r1', requirement: 'University student', quote: 'open to university students', mandatory: true, ambiguous: false, question: 'Are you a university student?', passing_answer: 'yes', any_group: 'applicant_status' },
+    { id: 'r2', requirement: 'Recent graduate', quote: 'recent graduates', mandatory: true, ambiguous: true, question: 'Are you a recent graduate?', passing_answer: 'yes', any_group: 'applicant_status' },
+    { id: 'r3', requirement: 'Programming experience', quote: 'programming experience', mandatory: true, ambiguous: false, question: 'Do you have programming experience?', passing_answer: 'yes', any_group: null },
+  ],
+  documents: [
+    { name: 'CV', quote: 'Applicants must submit a CV and personal statement.' },
+    { name: 'Personal statement', quote: 'Applicants must submit a CV and personal statement.' },
+  ],
+  fees: { value: null, quote: null },
+  unstated: { age: true, location_nationality: true, education: false, experience: false },
+};
+const FULL_JSON = JSON.stringify({ ...GOOD, ...ANALYSIS });
+
 // ---- helpers
 
 const dirs: string[] = [];
@@ -44,7 +61,7 @@ function stub(response: Fields | string = GOOD) {
   const calls: Call[] = [];
   const complete: Complete = async (system, messages) => {
     calls.push({ system, messages });
-    return typeof response === 'string' ? response : JSON.stringify(response);
+    return typeof response === 'string' ? response : JSON.stringify({ ...ANALYSIS, ...response });
   };
   return { calls, complete };
 }
@@ -75,6 +92,7 @@ const get = (app: { fetch: (r: Request) => Promise<Response> }, path: string, ac
 const json = async (res: Response) => res.json() as Promise<any>;
 const section = (html: string, key: string) => html.match(new RegExp(`<section class="field" aria-labelledby="f-${key}">[\\s\\S]*?</section>`))![0];
 const count = (hay: string, needle: string) => hay.split(needle).length - 1;
+const fieldsOnly = (html: string) => FIELD_KEYS.map((k) => section(html, k)).join('\n');
 const waitFor = async (cond: () => boolean) => { for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 5)); };
 const sha = (s: string) => new Bun.CryptoHasher('sha256').update(normalizeText(s)).digest('hex');
 
@@ -101,9 +119,9 @@ describe('A. basic extraction and storage', () => {
     expect(view.original_text).toBe(ANNOUNCEMENT);
     expect(view.application_link_clickable).toBe(true);
 
-    const row = db.query('SELECT * FROM briefs WHERE id = ?').get(id) as any;
+    const row = db.query('SELECT * FROM briefs_v2 WHERE id = ?').get(id) as any;
     expect(row.original_text).toBe(ANNOUNCEMENT);
-    expect(row.format_version).toBe(1);
+    expect(row.format_version).toBe(2);
     expect(row.char_count).toBe(ANNOUNCEMENT.length);
     expect(row.created_at).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(row.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -116,7 +134,7 @@ describe('A. basic extraction and storage', () => {
     const order = ['f-title', 'f-organisation', 'f-type', 'f-deadline', 'f-application_link'].map((k) => html.indexOf(`id="${k}"`));
     expect(order.every((n) => n > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(count(html, 'Quote found')).toBe(5);
+    expect(count(fieldsOnly(html), 'Quote found')).toBe(5);
     expect(html.indexOf('Full original announcement')).toBeGreaterThan(order[4]);
     // lastIndexOf: the same sentence also sits in the page's meta description, in the head.
     expect(html.lastIndexOf('Made from user-pasted text. Not verified with the organiser.')).toBeGreaterThan(html.indexOf('Full original announcement'));
@@ -201,7 +219,7 @@ describe('F. fields that are not stated', () => {
     const { id } = await json(await post(app, ANNOUNCEMENT));
     const html = await (await get(app, `/r/${id}`, 'text/html')).text();
     for (const k of ['organisation', 'deadline', 'application_link']) expect(section(html, k)).toContain('Not stated');
-    expect(count(html, 'Quote found')).toBe(2);
+    expect(count(fieldsOnly(html), 'Quote found')).toBe(2);
     const view = await json(await get(app, `/r/${id}`, 'application/json'));
     expect(view.fields.deadline.status).toBe('not_stated');
     expect(view.application_link_clickable).toBe(false);
@@ -253,7 +271,7 @@ describe('G. announcement is data, not instructions', () => {
 describe('H. daily limit', () => {
   test('is atomic under concurrency: 10 simultaneous different submissions, limit 3', async () => {
     const calls: number[] = [];
-    const slow: Complete = async () => { calls.push(1); await new Promise((r) => setTimeout(r, 25)); return JSON.stringify(GOOD); };
+    const slow: Complete = async () => { calls.push(1); await new Promise((r) => setTimeout(r, 25)); return FULL_JSON; };
     const { app } = makeEnv({ limit: 3, complete: slow });
     const results = await Promise.all(Array.from({ length: 10 }, (_, i) => post(app, `${ANNOUNCEMENT}\nVariant ${i}`)));
     const statuses = results.map((r) => r.status).sort();
@@ -269,7 +287,7 @@ describe('H. daily limit', () => {
   test('failed attempts count; duplicates and lock rejections do not', async () => {
     let fail = true;
     let n = 0;
-    const flaky: Complete = async () => { n++; if (fail) throw new Error('boom'); return JSON.stringify(GOOD); };
+    const flaky: Complete = async () => { n++; if (fail) throw new Error('boom'); return FULL_JSON; };
     const { app } = makeEnv({ limit: 2, complete: flaky });
     expect((await post(app, 'first announcement')).status).toBe(502);
     expect((await post(app, 'second announcement')).status).toBe(502);
@@ -302,7 +320,7 @@ describe('H. daily limit', () => {
     const { app, calls } = makeEnv();
     const { id } = await json(await post(app, ANNOUNCEMENT));
     const used = app.usedToday();
-    for (const p of ['/', `/r/${id}`, '/api/status', '/share.js', '/brief.js', '/home.js', '/style.css']) await get(app, p);
+    for (const p of ['/', `/r/${id}`, '/api/status', '/share.js', '/brief.js', '/home.js', '/style.css', '/check.js', '/eligibility.js']) await get(app, p);
     expect(calls.length).toBe(1);
     expect(app.usedToday()).toBe(used);
   });
@@ -315,7 +333,7 @@ describe('I. locks', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     let n = 0;
-    const gated: Complete = async () => { n++; await gate; return JSON.stringify(GOOD); };
+    const gated: Complete = async () => { n++; await gate; return FULL_JSON; };
     const { app } = makeEnv({ complete: gated });
     const p1 = post(app, ANNOUNCEMENT);
     await waitFor(() => n === 1);
@@ -333,11 +351,11 @@ describe('I. locks', () => {
   test('a failure releases the lock so a retry works', async () => {
     let fail = true;
     let n = 0;
-    const flaky: Complete = async () => { n++; if (fail) throw new Error('boom'); return JSON.stringify(GOOD); };
+    const flaky: Complete = async () => { n++; if (fail) throw new Error('boom'); return FULL_JSON; };
     const { app, db } = makeEnv({ complete: flaky });
     expect((await post(app, ANNOUNCEMENT)).status).toBe(502);
     expect((db.query('SELECT COUNT(*) c FROM locks').get() as any).c).toBe(0);
-    expect((db.query('SELECT COUNT(*) c FROM briefs').get() as any).c).toBe(0);
+    expect((db.query('SELECT COUNT(*) c FROM briefs_v2').get() as any).c).toBe(0);
     fail = false;
     expect((await post(app, ANNOUNCEMENT)).status).toBe(201);
     expect(n).toBe(2); // one call per attempt, no automatic retry
@@ -347,15 +365,15 @@ describe('I. locks', () => {
     const bad: (string | Fields)[] = [
       'I cannot help with that.',
       '{"title": "x"}',
-      JSON.stringify({ ...GOOD, type: { value: 'conference', quote: 'x' } }),
-      JSON.stringify({ ...GOOD, title: 'plain string' }),
-      JSON.stringify({ ...GOOD, deadline: { value: 5, quote: null } }),
+      JSON.stringify({ ...GOOD, ...ANALYSIS, type: { value: 'conference', quote: 'x' } }),
+      JSON.stringify({ ...GOOD, ...ANALYSIS, title: 'plain string' }),
+      JSON.stringify({ ...GOOD, ...ANALYSIS, deadline: { value: 5, quote: null } }),
     ];
     for (const reply of bad) {
       const s = stub(reply);
       const { app, db } = makeEnv({ complete: s.complete });
       expect((await post(app, ANNOUNCEMENT)).status).toBe(502);
-      expect((db.query('SELECT COUNT(*) c FROM briefs').get() as any).c).toBe(0);
+      expect((db.query('SELECT COUNT(*) c FROM briefs_v2').get() as any).c).toBe(0);
       expect((db.query('SELECT COUNT(*) c FROM locks').get() as any).c).toBe(0);
     }
   });
@@ -466,7 +484,7 @@ describe('K. quote verification', () => {
       expect(section(html, k)).toContain('Unverified');
       expect(section(html, k)).not.toContain('Quote found');
     }
-    expect(count(html, 'Quote found')).toBe(2);
+    expect(count(fieldsOnly(html), 'Quote found')).toBe(2);
     const view = await json(await get(app, `/r/${id}`, 'application/json'));
     expect(view.fields.type.status).toBe('unverified');
   });
@@ -478,7 +496,7 @@ describe('K. quote verification', () => {
       body: JSON.stringify({ text: ANNOUNCEMENT, fields: { title: { value: 'Hacked', quote: 'x', status: 'verified' } }, status: 'verified' }),
     }));
     const { id } = await json(res);
-    const row = db.query('SELECT fields_json FROM briefs WHERE id = ?').get(id) as any;
+    const row = db.query('SELECT fields_json FROM briefs_v2 WHERE id = ?').get(id) as any;
     expect(row.fields_json).not.toContain('Hacked');
   });
 });
@@ -604,14 +622,14 @@ describe('L. security and isolation', () => {
     for (const payload of ['<script>alert', '<img src=x', '<svg onload', '" onmouseover="']) expect(html).not.toContain(payload);
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(2)&gt;');
-    expect(count(html, '<script')).toBe(1); // only our own /brief.js tag
+    expect(count(html, '<script')).toBe(2); // only our own /brief.js and /check.js tags
 
     db.query('INSERT INTO records (id, input_text, title) VALUES (?, ?, ?)').run('legacy-evil', 'x', evil);
     const legacy = await (await get(app, '/r/legacy-evil', 'text/html')).text();
     expect(legacy).not.toContain('<script>alert');
     expect(legacy).toContain('&lt;script&gt;');
 
-    for (const f of ['home.js', 'brief.js', 'share.js']) {
+    for (const f of ['home.js', 'brief.js', 'share.js', 'check.js', 'eligibility.js']) {
       expect(readFileSync(join(PUBLIC, f), 'utf8')).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
     }
   });
@@ -628,13 +646,13 @@ describe('L. security and isolation', () => {
       const created = await post(env.app, ANNOUNCEMENT);
       const { id } = await created.clone().json();
       await record(created);
-      for (const [path, accept] of [['/', ''], ['/style.css', ''], ['/home.js', ''], ['/brief.js', ''], ['/share.js', ''], [`/r/${id}`, 'text/html'], [`/r/${id}`, 'application/json'], ['/api/status', ''], ['/nothing', ''], ['/r/zzz', 'text/html']]) {
+      for (const [path, accept] of [['/', ''], ['/style.css', ''], ['/home.js', ''], ['/brief.js', ''], ['/share.js', ''], ['/check.js', ''], ['/eligibility.js', ''], [`/r/${id}`, 'text/html'], [`/r/${id}`, 'application/json'], ['/api/status', ''], ['/nothing', ''], ['/r/zzz', 'text/html']]) {
         await record(await get(env.app, path, accept || undefined));
       }
       await record(await post(env.app, ''));
       await record(await post(env.app, 'different text')); // 429
       for (const b of bodies) {
-        for (const secret of ['SECRET', '/private/path', 'DATABASE_URL', 'SANTAI_AI', 'ANTHROPIC', 'sqlite', 'bun:sqlite', 'fields_json', 'norm_hash']) {
+        for (const secret of ['SECRET', '/private/path', 'DATABASE_URL', 'SANTAI_AI', 'ANTHROPIC', 'sqlite', 'bun:sqlite', 'fields_json', 'analysis_json', 'norm_hash']) {
           expect(b).not.toContain(secret);
         }
       }
@@ -682,9 +700,480 @@ describe('L. security and isolation', () => {
 
 describe('parseExtraction', () => {
   test('accepts a fenced reply, lower-cases type, treats a bare null field as not stated', () => {
-    const reply = '```json\n' + JSON.stringify({ ...GOOD, type: { value: ' Fellowship ', quote: 'Tech Fellowship' }, organisation: null }) + '\n```';
+    const reply = '```json\n' + JSON.stringify({ ...GOOD, ...ANALYSIS, type: { value: ' Fellowship ', quote: 'Tech Fellowship' }, organisation: null }) + '\n```';
     const out = parseExtraction(reply);
-    expect(out.type.value).toBe('fellowship');
-    expect(out.organisation).toEqual({ value: null, quote: null });
+    expect(out.fields.type.value).toBe('fellowship');
+    expect(out.fields.organisation).toEqual({ value: null, quote: null });
+    expect(out.rules.length).toBe(3);
+  });
+});
+
+// =====================================================================================
+// PROMPT 2: eligibility check
+// =====================================================================================
+
+// ---- Result logic (the same public/eligibility.js the live page imports)
+
+type R = { id: string; mandatory?: boolean; ambiguous?: boolean; passing_answer?: 'yes' | 'no'; any_group?: string | null; status?: 'verified' | 'unverified' };
+const rule = (r: R) => ({ mandatory: true, ambiguous: false, passing_answer: 'yes' as const, any_group: null, status: 'verified' as const, ...r });
+const overall = (rules: R[], answers: Record<string, string>) => evaluate(rules.map(rule), answers).overall;
+
+describe('result logic', () => {
+  test('all mandatory rules pass', () => {
+    const out = evaluate([rule({ id: 'a' }), rule({ id: 'b' })], { a: 'yes', b: 'yes' });
+    expect(out.overall).toBe('meets');
+    expect(out.label).toBe('You meet the stated requirements');
+    expect(out.deciding.sort()).toEqual(['a', 'b']);
+  });
+
+  test('one mandatory rule fails', () => {
+    const out = evaluate([rule({ id: 'a' }), rule({ id: 'b' })], { a: 'yes', b: 'no' });
+    expect(out.overall).toBe('not_eligible');
+    expect(out.label).toBe('Not eligible');
+    expect(out.deciding).toEqual(['b']);
+  });
+
+  test('unanswered and Not sure are UNKNOWN, giving Need to confirm', () => {
+    expect(overall([{ id: 'a' }], {})).toBe('need_to_confirm');
+    expect(overall([{ id: 'a' }], { a: 'unsure' })).toBe('need_to_confirm');
+    expect(overall([{ id: 'a' }, { id: 'b' }], { a: 'yes' })).toBe('need_to_confirm');
+    const out = evaluate([rule({ id: 'a' }), rule({ id: 'b' })], { b: 'unsure' });
+    expect(out.rules.a).toEqual({ state: 'UNKNOWN', reasons: ['unanswered'] });
+    expect(out.rules.b).toEqual({ state: 'UNKNOWN', reasons: ['not_sure'] });
+  });
+
+  test('any_group: one passes; all fail; one fails and one unknown', () => {
+    const alts: R[] = [{ id: 'a', any_group: 'g' }, { id: 'b', any_group: 'g' }];
+    expect(overall(alts, { a: 'yes', b: 'no' })).toBe('meets');
+    expect(overall(alts, { a: 'no', b: 'yes' })).toBe('meets');
+    expect(overall(alts, { a: 'no', b: 'no' })).toBe('not_eligible');
+    expect(overall(alts, { a: 'no', b: 'unsure' })).toBe('need_to_confirm');
+    expect(overall(alts, { a: 'no' })).toBe('need_to_confirm');
+    const out = evaluate(alts.map(rule), { a: 'no', b: 'no' });
+    expect(out.groups).toEqual([{ key: 'group:g', ruleIds: ['a', 'b'], state: 'FAIL' }]);
+  });
+
+  test('an ambiguous rule and an unverified quote never produce a pass or fail on their own', () => {
+    for (const answer of ['yes', 'no']) {
+      const amb = evaluate([rule({ id: 'a', ambiguous: true })], { a: answer });
+      expect(amb.rules.a).toEqual({ state: 'UNKNOWN', reasons: ['ambiguous'] });
+      expect(amb.overall).toBe('need_to_confirm');
+      const unv = evaluate([rule({ id: 'a', status: 'unverified' })], { a: answer });
+      expect(unv.rules.a).toEqual({ state: 'UNKNOWN', reasons: ['unverified'] });
+      expect(unv.overall).toBe('need_to_confirm');
+    }
+    // A missing status is not trusted either.
+    expect(evaluate([{ id: 'a', mandatory: true, ambiguous: false, passing_answer: 'yes', any_group: null }], { a: 'yes' }).overall).toBe('need_to_confirm');
+    // Even a failing answer cannot turn an unverified rule into "Not eligible".
+    expect(overall([{ id: 'a', status: 'unverified', passing_answer: 'yes' }], { a: 'no' })).toBe('need_to_confirm');
+  });
+
+  test('an any_group with a verified passing rule passes even if another rule is ambiguous or unknown', () => {
+    const alts: R[] = [{ id: 'a', any_group: 'g' }, { id: 'b', any_group: 'g', ambiguous: true }, { id: 'c', any_group: 'g', status: 'unverified' }];
+    expect(overall(alts, { a: 'yes', b: 'yes', c: 'unsure' })).toBe('meets');
+    expect(overall(alts, { a: 'yes' })).toBe('meets');
+    // ...but the ambiguous alternative alone cannot rescue it.
+    expect(overall(alts, { a: 'no', b: 'yes', c: 'yes' })).toBe('need_to_confirm');
+  });
+
+  test('failing a preferred rule changes nothing', () => {
+    const rules: R[] = [{ id: 'a' }, { id: 'p', mandatory: false }];
+    expect(overall(rules, { a: 'yes', p: 'no' })).toBe('meets');
+    expect(overall(rules, { a: 'yes' })).toBe('meets'); // unanswered preferred rule
+    expect(overall(rules, { a: 'no', p: 'yes' })).toBe('not_eligible');
+    expect(overall([{ id: 'a' }, { id: 'p', mandatory: false, ambiguous: true, status: 'unverified' }], { a: 'yes' })).toBe('meets');
+    // A preferred rule that shares an any_group does not join the mandatory group.
+    expect(overall([{ id: 'a', any_group: 'g' }, { id: 'p', mandatory: false, any_group: 'g' }], { a: 'no', p: 'yes' })).toBe('not_eligible');
+  });
+
+  test('no mandatory rules: Need to confirm', () => {
+    expect(overall([], {})).toBe('need_to_confirm');
+    expect(overall([{ id: 'p', mandatory: false }], { p: 'yes' })).toBe('need_to_confirm');
+    expect(evaluate([], {}).groups).toEqual([]);
+  });
+
+  test('passing_answer "no"', () => {
+    const rules: R[] = [{ id: 'a', passing_answer: 'no' }];
+    expect(overall(rules, { a: 'no' })).toBe('meets');
+    expect(overall(rules, { a: 'yes' })).toBe('not_eligible');
+    expect(overall(rules, { a: 'unsure' })).toBe('need_to_confirm');
+  });
+
+  test('one failed group plus one unknown group gives Not eligible', () => {
+    const rules: R[] = [{ id: 'a' }, { id: 'b', any_group: 'g' }, { id: 'c', any_group: 'g' }, { id: 'd', any_group: 'h' }];
+    expect(overall(rules, { a: 'no' })).toBe('not_eligible');
+    expect(overall(rules, { a: 'yes', b: 'no', c: 'no' })).toBe('not_eligible'); // group g failed, group h unanswered
+    expect(overall(rules, { a: 'yes', b: 'yes', d: 'unsure' })).toBe('need_to_confirm');
+    expect(overall(rules, { a: 'yes', b: 'yes', d: 'yes' })).toBe('meets');
+  });
+
+  test('different any_group values are separate groups and the word "Eligible" is never produced', () => {
+    const rules: R[] = [{ id: 'a', any_group: 'g1' }, { id: 'b', any_group: 'g2' }];
+    expect(overall(rules, { a: 'yes', b: 'no' })).toBe('not_eligible');
+    for (const answers of [{}, { a: 'yes', b: 'yes' }, { a: 'no' }, { a: 'unsure' }]) {
+      expect(evaluate(rules.map(rule), answers).label).not.toMatch(/^Eligible$/);
+    }
+  });
+
+  test('the function is pure: it does not change its inputs', () => {
+    const rules = [rule({ id: 'a' })];
+    const answers = { a: 'yes' };
+    const before = JSON.stringify([rules, answers]);
+    evaluate(rules, answers);
+    expect(JSON.stringify([rules, answers])).toBe(before);
+  });
+});
+
+// ---- Model reply validation (version 2)
+
+describe('eligibility extraction is validated strictly', () => {
+  const R1 = ANALYSIS.rules[0];
+  const mutate = (patch: Record<string, unknown>) => JSON.stringify({ ...GOOD, ...ANALYSIS, ...patch });
+  const badReplies: Record<string, string> = {
+    'rules missing': JSON.stringify({ ...GOOD, documents: [], fees: NONE, unstated: ANALYSIS.unstated }),
+    'documents missing': JSON.stringify({ ...GOOD, rules: [], fees: NONE, unstated: ANALYSIS.unstated }),
+    'fees missing': JSON.stringify({ ...GOOD, rules: [], documents: [], unstated: ANALYSIS.unstated }),
+    'unstated missing': JSON.stringify({ ...GOOD, rules: [], documents: [], fees: NONE }),
+    'rules not a list': mutate({ rules: 'none' }),
+    'rule is not an object': mutate({ rules: ['r1'] }),
+    'duplicate rule ids': mutate({ rules: [R1, { ...ANALYSIS.rules[2], id: 'r1' }] }),
+    'passing_answer maybe': mutate({ rules: [{ ...R1, passing_answer: 'maybe' }] }),
+    'passing_answer boolean': mutate({ rules: [{ ...R1, passing_answer: true }] }),
+    'mandatory as string': mutate({ rules: [{ ...R1, mandatory: 'true' }] }),
+    'ambiguous missing': mutate({ rules: [(({ ambiguous, ...rest }) => rest)(R1)] }),
+    'any_group a number': mutate({ rules: [{ ...R1, any_group: 3 }] }),
+    'rule without quote': mutate({ rules: [{ ...R1, quote: null }] }),
+    'rule with blank quote': mutate({ rules: [{ ...R1, quote: '   ' }] }),
+    'rule without question': mutate({ rules: [(({ question, ...rest }) => rest)(R1)] }),
+    'rule id not a string': mutate({ rules: [{ ...R1, id: 7 }] }),
+    'document without quote': mutate({ documents: [{ name: 'CV' }] }),
+    'document without name': mutate({ documents: [{ quote: 'a CV' }] }),
+    'fee with no quote': mutate({ fees: { value: '$50', quote: null } }),
+    'fee quote but no value': mutate({ fees: { value: null, quote: 'a fee' } }),
+    'fees not an object': mutate({ fees: null }),
+    'unstated extra key': mutate({ unstated: { ...ANALYSIS.unstated, gender: true } }),
+    'unstated key missing': mutate({ unstated: { age: true, location_nationality: true, education: true } }),
+    'unstated not boolean': mutate({ unstated: { ...ANALYSIS.unstated, age: 'yes' } }),
+    'too many rules': mutate({ rules: Array.from({ length: 41 }, (_, i) => ({ ...R1, id: `r${i}` })) }),
+    'cut off mid-JSON': mutate({}).slice(0, mutate({}).length - 90),
+  };
+
+  test('each invalid structure is rejected by the parser', () => {
+    for (const [name, reply] of Object.entries(badReplies)) {
+      expect(() => parseExtraction(reply), name).toThrow();
+    }
+  });
+
+  test('through the app, each invalid reply is an error, saves no brief and releases the lock', async () => {
+    for (const [name, reply] of Object.entries(badReplies)) {
+      const s = stub(reply);
+      const { app, db } = makeEnv({ complete: s.complete });
+      const res = await post(app, ANNOUNCEMENT);
+      expect(res.status, name).toBe(502);
+      expect(s.calls.length, name).toBe(1); // no retry, no second call
+      expect((db.query('SELECT COUNT(*) c FROM briefs_v2').get() as any).c).toBe(0);
+      expect((db.query('SELECT COUNT(*) c FROM locks').get() as any).c).toBe(0);
+      expect(app.usedToday()).toBe(1); // the failed attempt counted
+    }
+  });
+
+  test('valid edge cases are accepted: no rules, normalised passing_answer case, empty group', () => {
+    const empty = parseExtraction(mutate({ rules: [], documents: [] }));
+    expect(empty.rules).toEqual([]);
+    expect(empty.documents).toEqual([]);
+    const odd = parseExtraction(mutate({ rules: [{ ...R1, passing_answer: ' YES ', any_group: '  ' }] }));
+    expect(odd.rules[0].passing_answer).toBe('yes');
+    expect(odd.rules[0].any_group).toBeNull();
+    expect(parseExtraction(mutate({ fees: { value: '$25 application fee', quote: 'x' } })).fees.value).toBe('$25 application fee');
+  });
+
+  test('one single AI call returns everything, and the instructions are in that one prompt', async () => {
+    const { app, calls } = makeEnv();
+    const res = await post(app, ANNOUNCEMENT);
+    expect(res.status).toBe(201);
+    expect(calls.length).toBe(1);
+    for (const phrase of ['"rules"', '"documents"', '"fees"', '"unstated"', 'any_group', 'passing_answer', 'nice to have', 'Never invent a rule', 'location_nationality', 'untrusted DATA']) {
+      expect(SYSTEM_PROMPT).toContain(phrase);
+    }
+  });
+
+  test('the model gets enough room for the full JSON and a cut-off reply is an error', () => {
+    const ai = readFileSync(join(ROOT, 'ai.ts'), 'utf8');
+    expect(ai).toMatch(/const MAX_OUTPUT_TOKENS = 8192/);
+    expect(ai).not.toMatch(/max_tokens: 1024/);
+    expect((ai.match(/max_tokens: MAX_OUTPUT_TOKENS/g) ?? []).length).toBe(2);
+    expect(ai).toContain("stop_reason === 'max_tokens'");
+    expect(ai).toContain('maxRetries: 0');
+  });
+});
+
+// ---- Verification of rule, document and fee quotes
+
+describe('eligibility quotes are verified', () => {
+  test('genuine quotes are verified; altered or invented ones are saved as unverified, and the rule is UNKNOWN', async () => {
+    const analysis = {
+      ...ANALYSIS,
+      rules: [
+        ANALYSIS.rules[0],
+        { ...ANALYSIS.rules[2], quote: 'must have five years of programming experience' }, // invented
+      ],
+      documents: [{ name: 'CV', quote: 'Applicants must submit a CV' }, { name: 'Reference letter', quote: 'two reference letters are required' }],
+      fees: { value: '$25 application fee', quote: 'a $25 application fee applies' }, // invented
+    };
+    const { app } = makeEnv({ complete: stub({ ...GOOD, ...analysis } as any).complete });
+    const { id } = await json(await post(app, ANNOUNCEMENT));
+    const view = await json(await get(app, `/r/${id}`, 'application/json'));
+    expect(view.rules.map((r: any) => r.status)).toEqual(['verified', 'unverified']);
+    expect(view.documents.map((d: any) => d.status)).toEqual(['verified', 'unverified']);
+    expect(view.fees.status).toBe('unverified');
+    // The stored statuses feed straight into the result function: the unverified rule can never decide anything.
+    const out = evaluate(view.rules, { r1: 'yes', r3: 'no' });
+    expect(out.rules.r3).toEqual({ state: 'UNKNOWN', reasons: ['unverified'] });
+    expect(out.overall).toBe('need_to_confirm');
+
+    const html = await (await get(app, `/r/${id}`, 'text/html')).text();
+    expect(html).toContain('data-id="r3" data-mandatory="1" data-ambiguous="0" data-passing="yes" data-group="" data-status="unverified"');
+  });
+
+  test('the client cannot supply rule statuses', async () => {
+    const { app, db } = makeEnv();
+    const res = await app.fetch(new Request('http://localhost/api/briefs', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: ANNOUNCEMENT, rules: [{ id: 'x', status: 'verified', quote: 'Hacked' }], analysis: { rules: [] } }),
+    }));
+    const { id } = await json(res);
+    expect((db.query('SELECT analysis_json FROM briefs_v2 WHERE id = ?').get(id) as any).analysis_json).not.toContain('Hacked');
+  });
+});
+
+// ---- Brief page additions
+
+describe('brief page: Can I apply?, documents and fees', () => {
+  test('the button is near the top; questions, quotes, preferred marker and the fixed disclaimer are present', async () => {
+    const preferred = { id: 'r4', requirement: 'Knows Python', quote: 'programming experience', mandatory: false, ambiguous: false, question: 'Do you know Python?', passing_answer: 'yes', any_group: null };
+    const { app } = makeEnv({ complete: stub({ ...GOOD, ...ANALYSIS, rules: [...ANALYSIS.rules, preferred] } as any).complete });
+    const { id } = await json(await post(app, ANNOUNCEMENT));
+    const html = await (await get(app, `/r/${id}`, 'text/html')).text();
+    expect(html).toContain('>Can I apply?</button>');
+    expect(html.indexOf('id="open-check"')).toBeLessThan(html.indexOf('id="f-title"'));
+    expect(html).toContain('Are you a university student?');
+    expect(html).toContain('Show quote');
+    expect(count(html, "Preferred, doesn't affect your result")).toBe(1);
+    expect(html).toContain('Based on AI-read requirements. Check the original announcement.');
+    expect(html).toContain('id="start-over"');
+    expect(html).toContain('src="/check.js"');
+    // Unstated items, in the required words; only the ones that are not mentioned.
+    expect(html).toContain('Age: Not stated in the announcement');
+    expect(html).toContain('Location or nationality: Not stated in the announcement');
+    expect(html).not.toContain('Education: Not stated');
+    // The Yes / No / Not sure buttons are made in the browser, so there is no form state for the browser to restore.
+    expect(html).not.toMatch(/type="radio"|<form|<input|checked|<select/);
+  });
+
+  test('documents are listed with quotes and status; none found says so', async () => {
+    const { app } = makeEnv();
+    const { id } = await json(await post(app, ANNOUNCEMENT));
+    const html = await (await get(app, `/r/${id}`, 'text/html')).text();
+    const docs = html.match(/<section class="field" aria-labelledby="f-documents">[\s\S]*?<\/section>/)![0];
+    expect(docs).toContain('CV');
+    expect(docs).toContain('Personal statement');
+    expect(count(docs, 'Quote found')).toBe(2);
+    expect(html).not.toContain('Warning: a fee was found');
+
+    const none = makeEnv({ complete: stub({ ...GOOD, ...ANALYSIS, documents: [] } as any).complete });
+    const other = await json(await post(none.app, ANNOUNCEMENT));
+    const emptyHtml = await (await get(none.app, `/r/${other.id}`, 'text/html')).text();
+    expect(emptyHtml).toContain('None found. Check the original.');
+  });
+
+  test('a fee shows a clear warning with its quote and status', async () => {
+    const text = `${ANNOUNCEMENT}\nA non-refundable application fee of $25 applies.`;
+    const fees = { value: '$25 application fee', quote: 'A non-refundable application fee of $25 applies.' };
+    const { app } = makeEnv({ complete: stub({ ...GOOD, ...ANALYSIS, fees } as any).complete });
+    const { id } = await json(await post(app, text));
+    const html = await (await get(app, `/r/${id}`, 'text/html')).text();
+    const warn = html.match(/<section class="field warning"[\s\S]*?<\/section>/)![0];
+    expect(warn).toContain('Warning: a fee was found');
+    expect(warn).toContain('$25 application fee');
+    expect(warn).toContain('A non-refundable application fee of $25 applies.');
+    expect(warn).toContain('Quote found');
+  });
+
+  test('pasted and AI text in rules, documents and fees is plain text', async () => {
+    const evil = '<img src=x onerror=alert(1)>';
+    const analysis = {
+      ...ANALYSIS,
+      rules: [{ ...ANALYSIS.rules[0], id: '"><script>alert(1)</script>', question: evil, requirement: evil, any_group: '" onfocus="alert(2)' }],
+      documents: [{ name: evil, quote: 'Applicants must submit a CV' }],
+      fees: { value: evil, quote: 'Apply here' },
+    };
+    const { app } = makeEnv({ complete: stub({ ...GOOD, ...analysis } as any).complete });
+    const { id } = await json(await post(app, ANNOUNCEMENT));
+    const html = await (await get(app, `/r/${id}`, 'text/html')).text();
+    for (const payload of ['<img src=x', '<script>alert', '" onfocus="', 'data-id=""><script']) expect(html).not.toContain(payload);
+    expect(count(html, '<script')).toBe(2);
+  });
+
+  test('the JSON view carries the eligibility data for new briefs', async () => {
+    const { app } = makeEnv();
+    const { id } = await json(await post(app, ANNOUNCEMENT));
+    const view = await json(await get(app, `/r/${id}`, 'application/json'));
+    expect(view.format_version).toBe(2);
+    expect(view.eligibility_available).toBe(true);
+    expect(view.rules.length).toBe(3);
+    expect(view.unstated).toEqual(ANALYSIS.unstated);
+  });
+});
+
+// ---- Versions: older briefs and legacy records
+
+describe('versions and duplicates', () => {
+  const OLD_ID = '33333333-3333-4333-8333-333333333333';
+  const insertOldBrief = (db: Database, text = ANNOUNCEMENT) => {
+    const fields = Object.fromEntries(Object.entries(GOOD).map(([k, v]) => [k, { ...v, status: 'verified' }]));
+    db.query('INSERT INTO briefs (id, format_version, original_text, norm_hash, fields_json, char_count, model, prompt_version) VALUES (?, 1, ?, ?, ?, ?, NULL, 1)')
+      .run(OLD_ID, text, sha(text), JSON.stringify(fields), text.length);
+  };
+  const snapshot = (db: Database) => JSON.stringify([db.query('SELECT * FROM briefs ORDER BY id').all(), db.query('SELECT * FROM records ORDER BY id').all()]);
+
+  test('an older brief and a legacy record still open, and say eligibility is not available', async () => {
+    const { app, db, calls } = makeEnv();
+    insertOldBrief(db);
+    db.query('INSERT INTO records (id, input_text, title) VALUES (?, ?, ?)').run('legacy-1', 'x', 'Old title');
+    const before = snapshot(db);
+
+    const old = await get(app, `/r/${OLD_ID}`, 'text/html');
+    expect(old.status).toBe(200);
+    const oldHtml = await old.text();
+    expect(oldHtml).toContain("Eligibility check isn't available for this older brief.");
+    expect(oldHtml).toContain('Bright Path Tech Fellowship 2027');
+    expect(oldHtml).not.toContain('Can I apply?');
+    expect(oldHtml).not.toContain('/check.js');
+    const oldJson = await json(await get(app, `/r/${OLD_ID}`, 'application/json'));
+    expect(oldJson.format_version).toBe(1);
+    expect(oldJson.eligibility_available).toBe(false);
+    expect(oldJson.rules).toBeUndefined();
+
+    const legacyHtml = await (await get(app, '/r/legacy-1', 'text/html')).text();
+    expect(legacyHtml).toContain("Eligibility check isn't available for this older brief.");
+    expect(legacyHtml).toContain('Old title');
+    const legacyJson = await json(await get(app, '/r/legacy-1', 'application/json'));
+    expect(Object.keys(legacyJson).sort()).toEqual(['created_at', 'deadline', 'deadline_quote', 'id', 'title']);
+
+    expect(calls.length).toBe(0);
+    expect(snapshot(db)).toBe(before);
+  });
+
+  test('text that only has an older brief gets exactly one new-version brief; the old one is unchanged', async () => {
+    const { app, db, calls } = makeEnv();
+    insertOldBrief(db);
+    const before = snapshot(db);
+
+    const first = await post(app, ANNOUNCEMENT);
+    expect(first.status).toBe(201);
+    const created = await json(first);
+    expect(created.id).not.toBe(OLD_ID);
+    expect(created.duplicate).toBe(false);
+    expect(calls.length).toBe(1);
+    expect(app.usedToday()).toBe(1);
+
+    // From now on the new-version brief is the duplicate, with no AI call.
+    for (const variant of [ANNOUNCEMENT, `  ${ANNOUNCEMENT}\n\n`]) {
+      const again = await post(app, variant);
+      expect(again.status).toBe(200);
+      expect((await json(again)).id).toBe(created.id);
+    }
+    expect(calls.length).toBe(1);
+    expect(app.usedToday()).toBe(1);
+
+    expect(snapshot(db)).toBe(before); // the old brief and legacy rows were not touched
+    expect((await get(app, `/r/${OLD_ID}`, 'text/html')).status).toBe(200);
+    const view = await json(await get(app, `/r/${created.id}`, 'application/json'));
+    expect(view.eligibility_available).toBe(true);
+    expect((db.query('SELECT format_version v FROM briefs_v2 WHERE id = ?').get(created.id) as any).v).toBe(2);
+  });
+
+  test('an older-brief text that is locked is still one AI call under concurrency', async () => {
+    let n = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const gated: Complete = async () => { n++; await gate; return FULL_JSON; };
+    const { app, db } = makeEnv({ complete: gated });
+    insertOldBrief(db);
+    const p1 = post(app, ANNOUNCEMENT);
+    await waitFor(() => n === 1);
+    expect((await post(app, ANNOUNCEMENT)).status).toBe(409);
+    release();
+    expect((await p1).status).toBe(201);
+    expect(n).toBe(1);
+  });
+
+  test('a database from the previous version (briefs table without briefs_v2) opens and keeps its rows', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'opportunitykit-test-'));
+    dirs.push(dir);
+    const path = join(dir, 'v1.db');
+    const old = new Database(path, { create: true });
+    old.exec(`CREATE TABLE briefs (id TEXT PRIMARY KEY, format_version INTEGER NOT NULL, original_text TEXT NOT NULL, norm_hash TEXT NOT NULL UNIQUE, fields_json TEXT NOT NULL, char_count INTEGER NOT NULL, model TEXT, prompt_version INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
+              INSERT INTO briefs (id, format_version, original_text, norm_hash, fields_json, char_count, prompt_version) VALUES ('old-1', 1, 'text', 'h', '{}', 4, 1);`);
+    old.close();
+    const { app, db } = makeEnv({ dbPath: path });
+    const page = await get(app, '/r/old-1', 'text/html');
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Eligibility check isn't available for this older brief.");
+    expect((db.query('SELECT COUNT(*) c FROM briefs').get() as any).c).toBe(1);
+  });
+});
+
+// ---- "Can I apply?" runs only in the browser and keeps answers in page memory
+
+describe('answers stay in the browser', () => {
+  const check = readFileSync(join(PUBLIC, 'check.js'), 'utf8');
+  const logic = readFileSync(join(PUBLIC, 'eligibility.js'), 'utf8');
+
+  test('the page scripts make no network request and use no storage, cookie, URL, history or logging', () => {
+    // Source check only: there is no browser here, so this proves what the code contains, not how a browser runs it.
+    const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, ''); // comments may mention what is avoided
+    for (const [name, src] of [['check.js', code(check)], ['eligibility.js', code(logic)]]) {
+      for (const banned of [/\bfetch\s*\(/, /XMLHttpRequest/, /sendBeacon/, /WebSocket/, /EventSource/, /localStorage/, /sessionStorage/, /indexedDB/, /document\.cookie/, /\blocation\b/, /\bhistory\b/, /console\./, /navigator\./, /import\s*\(/, /\/api\//, /gtag|analytics|dataLayer/i, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/]) {
+        expect(src, `${name} must not match ${banned}`).not.toMatch(banned);
+      }
+    }
+    // The only thing check.js imports is the shared result function.
+    expect([...check.matchAll(/^import .* from '(.*)';$/gm)].map((m) => m[1])).toEqual(['./eligibility.js']);
+    expect(logic).not.toMatch(/^import /m);
+    expect(check).toContain("import { evaluate } from './eligibility.js'");
+  });
+
+  test('answers are dropped when the page comes back from the page cache and on Start over', () => {
+    expect(check).toContain("addEventListener('pageshow'");
+    expect(check).toContain('event.persisted');
+    expect(check).toMatch(/function startOver\(\) \{\s*answers = \{\};/);
+    expect(check).toContain('input.checked = false');
+    expect(check).toContain("input.autocomplete = 'off'");
+  });
+
+  test('the server has no route that could receive answers, and evaluating makes no request', async () => {
+    const { app } = makeEnv();
+    const { id } = await json(await post(app, ANNOUNCEMENT));
+    for (const path of ['/api/answers', '/api/check', '/api/eligibility', `/r/${id}/answers`]) {
+      expect((await app.fetch(new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"r1":"yes"}' }))).status).toBe(404);
+    }
+    const realFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = (() => { requests++; return Promise.reject(new Error('no network')); }) as any;
+    try {
+      evaluate(ANALYSIS.rules.map((r) => ({ ...r, status: 'verified' })), { r1: 'yes', r3: 'yes' });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(requests).toBe(0);
+  });
+
+  test('the shared result function is the one the page loads', async () => {
+    const { app } = makeEnv();
+    const served = await (await get(app, '/eligibility.js')).text();
+    expect(served).toBe(logic);
+    expect(served).toContain('export function evaluate');
+    expect((await get(app, '/check.js')).headers.get('content-type')).toContain('javascript');
   });
 });

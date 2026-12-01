@@ -94,3 +94,40 @@ figcaption { margin-top: .45rem; font-size: .85rem; color: var(--muted); }
   .share p { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+
+/* Can I apply? */
+.check { margin: 0 0 1.1rem; }
+.btn.cta { min-height: 3.75rem; font-size: 1.15rem; }
+.check-panel { margin-top: .85rem; padding: 1rem 1.1rem; background: var(--card); border: 1px solid var(--line); border-radius: .9rem; }
+.check-panel[hidden] { display: none; }
+.check-panel > .note:first-child { margin-top: 0; }
+.questions { list-style: none; margin: 1rem 0; padding: 0; display: grid; gap: 1rem; }
+.q { padding: 0 0 1rem; border-bottom: 1px solid var(--line); }
+.q:last-child { border-bottom: 0; }
+.q-text { margin: 0 0 .4rem; font-weight: 600; }
+.tag { display: inline-block; margin: 0 0 .5rem; padding: .1rem .6rem; font-size: .8rem; font-weight: 700; color: var(--muted); border: 1px dashed var(--muted); border-radius: 999px; }
+.q-quote { margin: .25rem 0 .6rem; }
+.q-quote summary { min-height: 2.75rem; display: flex; align-items: center; color: var(--accent); font-weight: 600; cursor: pointer; }
+.answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.choice { position: relative; display: flex; }
+.choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.choice span { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 3.25rem; padding: .5rem; font-weight: 600; text-align: center; background: transparent; border: 2px solid var(--line); border-radius: .75rem; }
+.choice input:checked + span { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.choice input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.check-actions { display: grid; gap: .6rem; margin: .5rem 0 1rem; }
+.result { margin: 0 0 1rem; outline: none; }
+.result:empty { display: none; }
+.result-label { margin: 0 0 .6rem; padding: .7rem .9rem; font: 700 1.3rem/1.25 Georgia, "Times New Roman", serif; border-radius: .75rem; }
+.result-label.meets { color: var(--ok); background: var(--ok-bg); }
+.result-label.need_to_confirm { color: var(--warn); background: var(--warn-bg); }
+.result-label.not_eligible { color: var(--err); border: 2px solid var(--err); }
+.deciders, .reasons, .docs, .unstated ul { margin: .5rem 0; padding-left: 1.1rem; }
+.deciders, .docs { list-style: none; padding-left: 0; }
+.decider, .docs li { margin: 0 0 .9rem; }
+.caption { margin: .3rem 0 0; font-size: .85rem; color: var(--muted); }
+.unstated { margin: 1rem 0 0; }
+.unstated .label { margin-bottom: 0; }
+.field.warning { border-color: var(--warn); border-width: 2px; background: var(--warn-bg); }
+.field.warning .label { color: var(--warn); }
+.field.warning .note { background: transparent; border-color: var(--warn); color: var(--ink); }
+@media (min-width: 34rem) { .check-actions { grid-template-columns: 2fr 1fr; } }

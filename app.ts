@@ -3,14 +3,14 @@
 // imports the real AI client, so the only way to get a stubbed AI is to build an app in code
 // (tests do; index.ts, the live entry point, passes the real one).
 import type { Database } from 'bun:sqlite';
-import { BRIEF_FORMAT_VERSION, PROMPT_VERSION, SYSTEM_PROMPT, buildUserMessage, checkLink, normalizeText, parseExtraction, verifyFields } from './extract';
-import { loadFields, renderBrief, renderLegacy, renderNotFound, type BriefRow } from './render';
+import { BRIEF_FORMAT_VERSION, PROMPT_VERSION, SYSTEM_PROMPT, buildUserMessage, checkLink, normalizeText, parseExtraction, verifyAnalysis, verifyFields } from './extract';
+import { loadAnalysis, loadFields, renderBrief, renderLegacy, renderNotFound, type BriefRow } from './render';
 
 export const MAX_CHARS = 15_000;
 export const MAX_DAILY_LIMIT = 20; // the daily cap may be lowered, never raised
 export const MAX_BODY_BYTES = 256 * 1024;
-const DEFAULT_AI_TIMEOUT_MS = 60_000;
-const DEFAULT_LOCK_TTL_MS = 120_000; // longer than the AI timeout, so a live call never outlives its lock
+const DEFAULT_AI_TIMEOUT_MS = 100_000; // the reply is longer now (fields plus rules), so it may take longer
+const DEFAULT_LOCK_TTL_MS = 180_000; // longer than the AI timeout, so a live call never outlives its lock
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 
@@ -53,6 +53,20 @@ export function initSchema(db: Database): void {
       prompt_version INTEGER NOT NULL,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+    -- Version 2 briefs (with eligibility data). A separate table, because briefs.norm_hash is UNIQUE:
+    -- the same text may have an older brief in \`briefs\` and a new one here. Older rows are never touched.
+    CREATE TABLE IF NOT EXISTS briefs_v2 (
+      id TEXT PRIMARY KEY,
+      format_version INTEGER NOT NULL,
+      original_text TEXT NOT NULL,
+      norm_hash TEXT NOT NULL UNIQUE,
+      fields_json TEXT NOT NULL,
+      analysis_json TEXT NOT NULL,
+      char_count INTEGER NOT NULL,
+      model TEXT,
+      prompt_version INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
     CREATE TABLE IF NOT EXISTS locks (
       norm_hash TEXT PRIMARY KEY,
       token TEXT NOT NULL,
@@ -72,7 +86,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const html = (body: string, status = 200) =>
   new Response(body, { status, headers: { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept' } });
 
-const STATIC_FILES = new Set(['/style.css', '/home.js', '/brief.js', '/share.js']);
+const STATIC_FILES = new Set(['/style.css', '/home.js', '/brief.js', '/share.js', '/eligibility.js', '/check.js']);
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -102,7 +116,8 @@ export function createApp(deps: Deps) {
   // cap and the reservation of both lock and quota all happen together, so nothing can interleave.
   // The quota is spent here, before the AI call, which is why failed attempts count.
   const enter = db.transaction((hash: string): Gate => {
-    const hit = db.query('SELECT id FROM briefs WHERE norm_hash = ?').get(hash) as { id: string } | null;
+    // Only version 2 counts as a duplicate: text that has just an older brief gets a new one.
+    const hit = db.query('SELECT id FROM briefs_v2 WHERE norm_hash = ?').get(hash) as { id: string } | null;
     if (hit) return { kind: 'existing', id: hit.id };
     db.query('DELETE FROM locks WHERE locked_at < ?').run(now() - lockTtlMs);
     if (db.query('SELECT 1 FROM locks WHERE norm_hash = ?').get(hash)) return { kind: 'busy' };
@@ -160,18 +175,20 @@ export function createApp(deps: Deps) {
         raw = await withTimeout(complete(SYSTEM_PROMPT, [{ role: 'user', content: buildUserMessage(text, token) }], { signal: controller.signal }), aiTimeoutMs, 'The AI call');
       } finally { clearTimeout(timer); }
 
-      const fields = verifyFields(parseExtraction(raw), text);
+      const extraction = parseExtraction(raw);
+      const fields = verifyFields(extraction.fields, text);
+      const analysis = verifyAnalysis(extraction, text);
       let model: string | null = null;
       if (deps.modelName) { try { model = await withTimeout(deps.modelName(), 2000, 'Model lookup'); } catch { /* optional metadata */ } }
 
       const id = crypto.randomUUID();
       const saved = db.transaction(() => {
         const r = db.query(
-          `INSERT INTO briefs (id, format_version, original_text, norm_hash, fields_json, char_count, model, prompt_version)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(norm_hash) DO NOTHING`,
-        ).run(id, BRIEF_FORMAT_VERSION, text, hash, JSON.stringify(fields), text.length, model, PROMPT_VERSION);
+          `INSERT INTO briefs_v2 (id, format_version, original_text, norm_hash, fields_json, analysis_json, char_count, model, prompt_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(norm_hash) DO NOTHING`,
+        ).run(id, BRIEF_FORMAT_VERSION, text, hash, JSON.stringify(fields), JSON.stringify(analysis), text.length, model, PROMPT_VERSION);
         if (r.changes === 1) return id;
-        return (db.query('SELECT id FROM briefs WHERE norm_hash = ?').get(hash) as { id: string }).id;
+        return (db.query('SELECT id FROM briefs_v2 WHERE norm_hash = ?').get(hash) as { id: string }).id;
       }).immediate();
       return json({ id: saved, url: briefUrl(saved), duplicate: false }, 201);
     } catch (err) {
@@ -192,14 +209,18 @@ export function createApp(deps: Deps) {
     const notFound = () => (wantsJson ? json({ error: 'Record not found.' }, 404) : html(renderNotFound(), 404));
     if (!ID_RE.test(id)) return notFound();
 
-    const brief = db.query('SELECT id, original_text, fields_json, format_version, created_at FROM briefs WHERE id = ?').get(id) as BriefRow | null;
+    // Version 2 first, then older briefs (shown as they are, without eligibility), then legacy records.
+    const brief = (db.query('SELECT id, original_text, fields_json, analysis_json, format_version, created_at FROM briefs_v2 WHERE id = ?').get(id)
+      ?? db.query('SELECT id, original_text, fields_json, NULL AS analysis_json, format_version, created_at FROM briefs WHERE id = ?').get(id)) as BriefRow | null;
     if (brief) {
       if (!wantsJson) return html(renderBrief(brief));
       const fields = loadFields(brief.fields_json);
       const link = checkLink(fields.application_link.value, brief.original_text);
+      const analysis = brief.analysis_json === null ? null : loadAnalysis(brief.analysis_json);
       return json({
         id: brief.id, format_version: brief.format_version, created_at: brief.created_at,
         fields, application_link_clickable: link.ok, original_text: brief.original_text,
+        ...(analysis ?? {}), eligibility_available: analysis !== null,
       });
     }
 
