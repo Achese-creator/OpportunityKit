@@ -90,7 +90,10 @@ const post = (app: { fetch: (r: Request) => Promise<Response> }, text: unknown, 
 const get = (app: { fetch: (r: Request) => Promise<Response> }, path: string, accept?: string) =>
   app.fetch(new Request(`http://localhost${path}`, { headers: accept ? { accept } : {} }));
 const json = async (res: Response) => res.json() as Promise<any>;
-const section = (html: string, key: string) => html.match(new RegExp(`<section class="field" aria-labelledby="f-${key}">[\\s\\S]*?</section>`))![0];
+// A field is a <section> with its own heading, except title, organisation and type, which are groups in one description list.
+const section = (html: string, key: string) =>
+  (html.match(new RegExp(`<section class="field" aria-labelledby="f-${key}">[\\s\\S]*?</section>`))
+    ?? html.match(new RegExp(`<div class="field meta-item" data-meta="${key}">[\\s\\S]*?</div>`)))![0];
 const count = (hay: string, needle: string) => hay.split(needle).length - 1;
 const fieldsOnly = (html: string) => FIELD_KEYS.map((k) => section(html, k)).join('\n');
 const waitFor = async (cond: () => boolean) => { for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 5)); };

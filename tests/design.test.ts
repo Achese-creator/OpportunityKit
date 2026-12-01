@@ -162,6 +162,40 @@ describe('brief page markup', () => {
     expect(root.querySelector('#f-check')!.textContent).toBe('Eligibility check');
   });
 
+  test('title, organisation and type are one description list; the title is the h1 and keeps its label and status', async () => {
+    const { html } = await brief();
+    const root = parseHtml(html);
+    const dl = root.querySelector('dl.brief-head')!;
+    expect(dl.querySelectorAll('dt').map((d) => d.id)).toEqual(['f-title', 'f-organisation', 'f-type']);
+    expect(dl.querySelectorAll('dt').map((d) => d.textContent)).toEqual(['Title', 'Organisation', 'Type']);
+    expect(dl.querySelectorAll('dd').length).toBe(3);
+    const h1 = root.querySelector('h1')!;
+    expect(h1.parent!.tagName).toBe('DD');
+    expect(h1.textContent).toBe('Lantern Hackathon (fictional)');
+    expect(dl.querySelector('dd')!.textContent).toContain('Quote found'); // the status stays beside the title
+    expect(root.querySelector('#f-title')!.className).toBe('label sr-only'); // read aloud, because the heading is the title
+    expect(root.querySelector('#f-organisation')!.className).toBe('label'); // shown
+  });
+
+  test('a brief with no title still has one h1, and the title label is shown with "Not stated"', async () => {
+    const env = makeApp();
+    const noTitle = { ...JSON.parse(REPLY), title: { value: null, quote: null } };
+    const env2 = createApp({ db: env.db, complete: async () => JSON.stringify(noTitle), dailyLimit: 20, publicDir: PUBLIC });
+    const res = await env2.fetch(new Request('http://localhost/api/briefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: EXAMPLE }) }));
+    const created = await res.json() as any;
+    const html = await (await get(env2, `/r/${created.id}`)).text();
+    const root = parseHtml(html);
+    expect(root.querySelectorAll('h1').length).toBe(1);
+    expect(root.querySelector('#f-title')!.className).toBe('label');
+    expect(root.querySelector('#f-title')!.parent!.textContent).toContain('Not stated');
+  });
+
+  test('the page says a found quote does not prove the reading is right, and keeps every verification label', async () => {
+    const { html } = await brief();
+    expect(html).toContain('A found quote only shows that the words appear in the announcement. It does not prove they were read correctly');
+    for (const label of ['Quote found', 'Unverified', 'Not stated', 'Based on AI-read requirements. Check the original announcement.']) expect(html).toContain(label);
+  });
+
   test('removed and not-found pages use the same page style, with a way back', async () => {
     const { app } = await brief();
     const missing = await get(app, '/r/not-a-brief');
