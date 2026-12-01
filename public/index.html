@@ -8,31 +8,104 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main class="wrap">
-    <header class="hero">
-      <h1 class="brand big-brand">OpportunityKit</h1>
-      <p class="tagline">Paste once. Your whole group knows who can apply.</p>
-      <p class="lede">Turn long opportunity announcements into clear, shareable briefs with source evidence.</p>
+  <main class="wrap wide">
+    <header>
+      <a class="brand" href="/">OpportunityKit</a>
     </header>
 
-    <ol class="steps" aria-label="How it works">
-      <li><strong>Paste</strong><span>Paste an announcement. It is turned into a clear brief with source evidence.</span></li>
-      <li><strong>Share</strong><span>Send the link to your group, by WhatsApp or by copying it.</span></li>
-      <li><strong>Check eligibility</strong><span>Each person answers a few questions on their own device to see if they can apply.</span></li>
-    </ol>
+    <section class="hero" aria-labelledby="headline">
+      <h1 id="headline">Paste once. Your whole group knows who can apply.</h1>
+      <p class="lede">Turn long opportunity announcements into clear, shareable briefs with source evidence.</p>
+    </section>
 
-    <form id="form" novalidate>
+    <form id="form" class="paste" novalidate>
       <label class="label" for="text">Opportunity announcement</label>
-      <textarea id="text" rows="12" autocomplete="off" placeholder="Paste the full announcement here" aria-describedby="counter note message"></textarea>
+      <textarea id="text" rows="9" autocomplete="off" placeholder="Paste the full announcement here" aria-describedby="counter note message"></textarea>
       <p id="counter" class="counter">0 / 15,000</p>
+      <p id="note" class="note">Briefs are public to anyone with the link. Don't paste private information.</p>
       <div class="actions">
-        <button type="submit" class="btn" id="submit">Create opportunity brief</button>
-        <button type="button" class="btn alt" id="example">Try an example</button>
+        <button type="submit" class="btn cta" id="submit">Create opportunity brief</button>
+        <button type="button" class="btn alt cta" id="example">Try an example</button>
       </div>
       <p id="message" class="message" role="status" aria-live="polite"></p>
     </form>
 
-    <p id="note" class="note">Briefs are public to anyone with the link. Don't paste private information.</p>
+    <!-- Static page content. It is not connected to anything: it creates no brief, calls no AI and saves nothing. -->
+    <section class="demo" aria-labelledby="demo-title">
+      <p class="tag">Fictional example</p>
+      <h2 id="demo-title">From a long announcement to clear facts</h2>
+      <div class="demo-grid">
+        <div>
+          <h3>What you paste</h3>
+          <div class="source">
+            <p class="source-title">Lantern Hackathon (fictional)</p>
+            <p><mark>Open to current university students or people who graduated in 2026.</mark></p>
+            <p><mark>Applicants must be at least 18.</mark> Design experience is preferred but not required.</p>
+            <p><mark>Submit a CV and a project idea.</mark></p>
+            <p><mark>There is a $10 application fee.</mark> <mark>Submit by 12 December 2026.</mark></p>
+            <p>Apply at https://example.org/lantern</p>
+          </div>
+        </div>
+        <div>
+          <h3>What your group sees</h3>
+          <ul class="facts">
+            <li class="fact">
+              <p class="label">Deadline</p>
+              <p class="value">12 December 2026</p>
+              <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
+            </li>
+            <li class="fact">
+              <p class="label">Who can apply</p>
+              <p class="value">Current university students, or people who graduated in 2026</p>
+              <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
+            </li>
+            <li class="fact">
+              <p class="label">Age</p>
+              <p class="value">At least 18</p>
+              <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
+            </li>
+            <li class="fact">
+              <p class="label">Documents</p>
+              <p class="value">CV, project idea</p>
+              <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
+            </li>
+            <li class="fact warning">
+              <p class="label">Warning: a fee was found</p>
+              <p class="value">$10 application fee</p>
+              <p class="caption">Check the original announcement before you pay anything.</p>
+            </li>
+            <li class="fact">
+              <p class="label">Location</p>
+              <p class="value empty">Not stated</p>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <p class="demo-note">Made-up text, for illustration only. The highlighted sentences are the ones a real brief would quote back to you as evidence.</p>
+    </section>
+
+    <section class="band" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol class="steps">
+        <li><strong>Paste</strong><span>Paste an announcement. It is turned into a clear brief with source evidence.</span></li>
+        <li><strong>Share</strong><span>Send the link to your group, by WhatsApp or by copying it.</span></li>
+        <li><strong>Check if you can apply</strong><span>Each person answers a few questions on their own device. Their answers are not sent or saved.</span></li>
+      </ol>
+    </section>
+
+    <section class="band" aria-labelledby="limits-title">
+      <h2 id="limits-title">What it won't do</h2>
+      <ul class="limits">
+        <li><strong>It doesn't guess missing details.</strong><span>If the announcement doesn't say, the brief says "Not stated".</span></li>
+        <li><strong>A found quote doesn't prove the reading is right.</strong><span>"Quote found" only means the sentence appears in the announcement. Read it yourself.</span></li>
+        <li><strong>Briefs are public and not verified with the organiser.</strong><span>Anyone with the link can read a brief. Check the original announcement before you act.</span></li>
+      </ul>
+    </section>
+
+    <footer class="site-foot">
+      <p>Made from user-pasted text. Not verified with the organiser.</p>
+      <p>Briefs are public to anyone with the link.</p>
+    </footer>
   </main>
   <script type="module" src="/home.js"></script>
 </body>

@@ -9,6 +9,7 @@ import { shareOffer } from './share.js'; // builds the "Share this opportunity" 
 const panel = document.getElementById('check-panel');
 const opener = document.getElementById('open-check');
 const resultBox = document.getElementById('result');
+const progress = document.getElementById('progress'); // "2 of 3 answered", a polite live region (absent in older markup)
 const items = [...document.querySelectorAll('.q')];
 
 // Rebuild the rules from the page. The quote status was worked out on the server; the rest is the stored rule.
@@ -43,6 +44,11 @@ function clearResult() {
   resultBox.replaceChildren();
 }
 
+// Presentation only: how many questions have an answer. Nothing is required, and focus is never moved from here.
+function updateProgress() {
+  if (progress && items.length > 0) progress.textContent = `${answers.size} of ${items.length} answered`;
+}
+
 // Radio buttons are made here so each question's answer is a plain in-memory choice.
 items.forEach((li, index) => {
   const holder = li.querySelector('.answers');
@@ -58,6 +64,7 @@ items.forEach((li, index) => {
     input.addEventListener('change', () => {
       answers.set(li.dataset.id, value);
       clearResult(); // a result for older answers would be stale
+      updateProgress();
     });
     label.append(input, el('span', undefined, ANSWER_LABELS[value]));
     holder.append(label);
@@ -68,13 +75,20 @@ function startOver() {
   answers = new Map();
   for (const input of document.querySelectorAll('.answers input')) input.checked = false;
   clearResult();
+  updateProgress();
 }
+updateProgress();
 
 function evidenceNode(li) {
   const box = el('div', 'evidence');
   const quote = li.dataset.quote;
   const verified = li.dataset.status === 'verified' && quote !== '';
-  if (quote !== '') box.append(el('blockquote', verified ? '' : 'doubt', quote));
+  if (quote !== '') {
+    // Only a quote that was found gets the highlighter (<mark>); an unverified one keeps the warning style.
+    const block = el('blockquote', verified ? '' : 'doubt');
+    block.append(verified ? el('mark', undefined, quote) : el('span', undefined, quote));
+    box.append(block);
+  }
   const caption = el('p', 'caption');
   caption.append(el('span', verified ? 'badge ok' : 'badge warn', verified ? 'Quote found' : 'Unverified'));
   box.append(caption);

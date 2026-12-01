@@ -952,10 +952,10 @@ describe('home page', () => {
   }
   const jsonRes = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-  test('the page explains the three steps, in order: Paste, Share, Check eligibility', async () => {
+  test('the page explains the three steps, in order: Paste, Share, Check if you can apply', async () => {
     const { page } = await openHome();
     const steps = page.$('.steps').querySelectorAll('li').map((li) => li.querySelector('strong')!.textContent);
-    expect(steps).toEqual(['Paste', 'Share', 'Check eligibility']);
+    expect(steps).toEqual(['Paste', 'Share', 'Check if you can apply']);
   });
 
   test('"Try an example" fills the box with the fictional text and does not submit anything', async () => {

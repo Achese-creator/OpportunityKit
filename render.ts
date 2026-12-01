@@ -96,7 +96,7 @@ ${script}
 function evidence(status: Status, quote: string | null): string {
   if (status === 'not_stated') return '';
   if (status === 'verified' && quote) {
-    return `<figure class="evidence"><blockquote>${esc(quote)}</blockquote><figcaption><span class="badge ok">Quote found</span> in the announcement</figcaption></figure>`;
+    return `<figure class="evidence"><blockquote><mark>${esc(quote)}</mark></blockquote><figcaption><span class="badge ok">Quote found</span> in the announcement</figcaption></figure>`;
   }
   const shown = quote ? `<blockquote class="doubt">${esc(quote)}</blockquote>` : '';
   const why = quote ? 'This quote was not found in the announcement text.' : 'No supporting quote was given.';
@@ -133,10 +133,12 @@ ${r.ambiguous ? '<p class="note">The wording here is vague or complicated, so it
 </li>`).join('')}</ol>`;
   const missing = UNSTATED_KEYS.filter((k) => unstated[k]);
   const notStated = missing.length === 0 ? '' : `<div class="unstated"><h3 class="label">Not mentioned</h3><ul>${missing.map((k) => `<li>${UNSTATED_LABELS[k]}: Not stated in the announcement</li>`).join('')}</ul></div>`;
-  return `<section class="check" aria-label="Can I apply?">
+  return `<section class="check" aria-labelledby="f-check">
+<h2 class="label" id="f-check">Eligibility check</h2>
 <button type="button" class="btn cta" id="open-check" aria-expanded="false" aria-controls="check-panel">Can I apply?</button>
 <div class="check-panel" id="check-panel">
-<p class="note">Answer these questions about yourself. Your answers stay on this page: they are not sent anywhere or saved, and reloading clears them.</p>
+<p class="note">Answer these questions about yourself. Your answers stay on this page: they are not sent anywhere or saved, and reloading clears them. You don't have to answer every question.</p>
+<p class="progress" id="progress" role="status" aria-live="polite"></p>
 ${questions}
 <div class="check-actions">
 <button type="button" class="btn" id="see-result">See my result</button>
@@ -228,9 +230,10 @@ function timelineSection(f: StoredFields['deadline'], title: string | null, brie
 
 // Hidden until brief.js has wired the buttons, so no button is ever shown dead.
 function shareSection(title: string | null, f: StoredFields['deadline'], url: string | null): string {
-  return `<section class="share" aria-label="Share this brief"${urlAttr(url)} data-title="${esc(title ?? '')}" data-deadline="${esc(f.value ?? '')}" data-deadline-status="${f.status}" hidden>
-<button type="button" class="btn" id="copy">Copy link</button>
-<a class="btn alt" id="whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+  return `<section class="share" aria-labelledby="f-share"${urlAttr(url)} data-title="${esc(title ?? '')}" data-deadline="${esc(f.value ?? '')}" data-deadline-status="${f.status}" hidden>
+<h2 class="label" id="f-share">Share this brief</h2>
+<button type="button" class="btn alt" id="copy">Copy link</button>
+<a class="btn" id="whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
 <p id="copy-status" role="status" aria-live="polite"></p>
 </section>`;
 }
@@ -267,7 +270,7 @@ export function renderBrief(row: BriefRow, baseUrl: string | null = null): strin
   // Order: title, organisation, type, deadline (with its quote), "Can I apply?", application link with any fee warning,
   // document checklist, timeline, sharing, source evidence and the original, then the disclaimer. Older briefs have no
   // eligibility, fee or document data, so those parts are left out rather than shown empty.
-  const body = `<h1 class="eyebrow">Opportunity brief</h1>
+  const body = `<h1 class="kicker">Opportunity brief</h1>
 ${fieldSection('title', fields, row.original_text)}
 ${fieldSection('organisation', fields, row.original_text)}
 ${fieldSection('type', fields, row.original_text)}
@@ -299,7 +302,7 @@ export function renderLegacy(row: LegacyRow): string {
   const deadline = asString(row.deadline);
   const quote = asString(row.deadline_quote);
   const val = (v: string | null, big = false) => (v === null ? '<p class="value empty">Not stated</p>' : `<p class="value${big ? ' big' : ''}">${esc(v)}</p>`);
-  const body = `<h1 class="eyebrow">Early validation record</h1>
+  const body = `<h1 class="kicker">Early validation record</h1>
 ${NO_ELIGIBILITY}
 <section class="field" aria-labelledby="f-title"><h2 class="label" id="f-title">Title</h2>${val(title, true)}</section>
 <section class="field" aria-labelledby="f-deadline"><h2 class="label" id="f-deadline">Deadline</h2>${val(deadline)}
@@ -310,9 +313,9 @@ ${quote ? `<figure class="evidence"><blockquote class="doubt">${esc(quote)}</blo
 }
 
 export function renderRemoved(): string {
-  return page('Brief removed · OpportunityKit', 'This brief was removed.', '<h1 class="eyebrow">Brief removed</h1><p class="value">This brief was removed.</p>');
+  return page('Brief removed · OpportunityKit', 'This brief was removed.', '<section class="state"><h1>Brief removed</h1><p class="value">This brief was removed.</p><p class="caption">The announcement text was deleted, so this link no longer opens a brief.</p><a class="btn" href="/">Create a new brief</a></section>');
 }
 
 export function renderNotFound(): string {
-  return page('Brief not found · OpportunityKit', 'Brief not found.', '<h1 class="eyebrow">Brief not found</h1><p class="value">This link does not match a brief. Check that the whole link was copied.</p>');
+  return page('Brief not found · OpportunityKit', 'Brief not found.', '<section class="state"><h1>Brief not found</h1><p class="value">This link does not match a brief. Check that the whole link was copied.</p><a class="btn" href="/">Create a new brief</a></section>');
 }
