@@ -5,6 +5,7 @@ const text = document.getElementById('text');
 const counter = document.getElementById('counter');
 const submit = document.getElementById('submit');
 const message = document.getElementById('message');
+const exampleButton = document.getElementById('example');
 const fmt = (n) => n.toLocaleString('en-US');
 const LABEL = submit.textContent;
 
@@ -29,8 +30,25 @@ function updateCounter() {
 }
 text.addEventListener('input', updateCounter);
 
+// A fictional announcement for trying the app. It only fills the box: nothing is sent until the person presses Create.
+const EXAMPLE = `Lantern Hackathon (fictional)
+Open to current university students or people who graduated in 2026.
+Applicants must be at least 18. Design experience is preferred but not required.
+Submit a CV and a project idea.
+There is a $10 application fee. Submit by 12 December 2026.
+Apply at https://example.org/lantern`;
+exampleButton.addEventListener('click', () => {
+  // Never silently replace something the person pasted.
+  if (text.value.trim() !== '' && text.value !== EXAMPLE && !window.confirm('Replace the text in the box with the example?')) return;
+  text.value = EXAMPLE;
+  updateCounter();
+  say('Example added. Press "Create opportunity brief" to try it.');
+  message.dataset.kind = '';
+});
+
 function setBusy(busy) {
   submit.disabled = busy;
+  exampleButton.disabled = busy; // the example must not replace the text while it is being read
   submit.textContent = busy ? 'Creating brief…' : LABEL;
   form.setAttribute('aria-busy', String(busy));
 }
@@ -44,7 +62,7 @@ form.addEventListener('submit', async (event) => {
   if (value.length > MAX) { updateCounter(); text.focus(); return; }
 
   setBusy(true);
-  say('Reading the announcement. This can take a minute or two.');
+  say('Reading the announcement. This can take up to a minute.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120000);
   try {

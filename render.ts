@@ -147,11 +147,29 @@ ${notStated}
 </section>`;
 }
 
-function documentsSection(analysis: Analysis): string {
+// The document checklist. The tick boxes are added in the browser by checklist.js (not written here), so the browser has
+// no form state to restore. The server only lists the documents; a document's position in this stored list is its key.
+function documentsSection(analysis: Analysis, briefId: string): string {
   const items = analysis.documents.length === 0
     ? '<p class="value empty">None found. Check the original.</p>'
-    : `<ul class="docs">${analysis.documents.map((d) => `<li><p class="value">${esc(d.name)}</p>${evidence(d.status, d.quote || null)}</li>`).join('')}</ul>`;
-  return `<section class="field" aria-labelledby="f-documents"><h2 class="label" id="f-documents">Documents to submit</h2>${items}</section>`;
+    : `<ul class="docs">${analysis.documents.map((d, i) => `<li class="doc" data-index="${i}">
+<label class="doc-line"><span class="doc-name">${esc(d.name)}</span></label>
+${d.status === 'verified' ? '' : '<p class="caption"><span class="badge warn">Unverified</span> The quote was not found in the announcement.</p>'}
+<details class="q-quote"><summary>Show quote</summary>${evidence(d.status, d.quote || null)}</details>
+</li>`).join('')}</ul>
+<p id="checklist-status" class="caption" role="status" aria-live="polite"></p>`;
+  return `<section class="field" aria-labelledby="f-documents"><h2 class="label" id="f-documents">Document checklist</h2>
+<div id="checklist" data-brief="${esc(briefId)}">
+${analysis.documents.length === 0 ? '' : '<p class="caption">Tick off each document as you get it ready. Ticks are kept on this device only.</p>'}
+${items}
+</div></section>`;
+}
+
+/** A short status line that is always visible. The full quote sits under "Source evidence". */
+function statusLine(status: Status): string {
+  if (status === 'verified') return '<p class="caption"><span class="badge ok">Quote found</span> in the announcement. See Source evidence.</p>';
+  if (status === 'unverified') return '<p class="caption"><span class="badge warn">Unverified</span> The quote was not found in the announcement.</p>';
+  return ''; // "Not stated" is shown as the value itself
 }
 
 function feeSection(fees: Analysis['fees']): string {
@@ -164,7 +182,8 @@ ${evidence(fees.status, fees.quote)}
 </section>`;
 }
 
-function fieldSection(key: FieldKey, fields: StoredFields, original: string): string {
+// full: the quote is shown under the value (the deadline). Otherwise only the status shows here, and the quote is in Source evidence.
+function fieldSection(key: FieldKey, fields: StoredFields, original: string, full = false): string {
   const f = fields[key];
   const value = f.value === null
     ? '<p class="value empty">Not stated</p>'
@@ -173,11 +192,49 @@ function fieldSection(key: FieldKey, fields: StoredFields, original: string): st
   return `<section class="field" aria-labelledby="f-${key}">
 <h2 class="label" id="f-${key}">${LABELS[key]}</h2>
 ${body}
-${evidence(f.status, f.quote)}
+${full ? evidence(f.status, f.quote) : statusLine(f.status)}
 </section>`;
 }
 
+// Where the timeline is worked out. The browser does it (timeline.js) from the stored deadline, its quote and its status.
+function timelineSection(f: StoredFields['deadline'], title: string | null, briefId: string): string {
+  return `<section class="field timeline" id="timeline" aria-labelledby="f-timeline" data-deadline="${esc(f.value ?? '')}" data-quote="${esc(f.quote ?? '')}" data-deadline-status="${f.status}" data-title="${esc(title ?? '')}" data-brief="${esc(briefId)}">
+<h2 class="label" id="f-timeline">Preparation timeline</h2>
+<div id="timeline-body"><p class="note">The timeline is worked out in your browser, so it needs JavaScript.</p></div>
+<p id="timeline-status" class="caption" role="status" aria-live="polite"></p>
+</section>`;
+}
+
+// Hidden until brief.js has wired the buttons, so no button is ever shown dead.
+function shareSection(title: string | null, f: StoredFields['deadline']): string {
+  return `<section class="share" aria-label="Share this brief" data-title="${esc(title ?? '')}" data-deadline="${esc(f.value ?? '')}" data-deadline-status="${f.status}" hidden>
+<button type="button" class="btn" id="copy">Copy link</button>
+<a class="btn alt" id="whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+<p id="copy-status" role="status" aria-live="polite"></p>
+</section>`;
+}
+
+// Every quote and its status in one collapsed place. (The page also shows the status next to each item.)
+function sourceEvidence(fields: StoredFields, analysis: Analysis | null): string {
+  const item = (label: string, value: string | null, status: Status, quote: string | null) =>
+    `<li class="ev"><p class="label">${esc(label)}</p>${value === null ? '<p class="value empty">Not stated</p>' : `<p class="value small">${esc(value)}</p>`}${evidence(status, quote)}</li>`;
+  const rows = [
+    ...FIELD_KEYS.map((k) => item(LABELS[k], fields[k].value, fields[k].status, fields[k].quote)),
+    ...(analysis ? [
+      ...analysis.rules.map((r) => item(`Requirement${r.mandatory ? '' : ' (preferred)'}`, r.requirement, r.status, r.quote || null)),
+      ...analysis.documents.map((d) => item('Document', d.name, d.status, d.quote || null)),
+      ...(analysis.fees.value === null ? [] : [item('Fee', analysis.fees.value, analysis.fees.status, analysis.fees.quote)]),
+    ] : []),
+  ];
+  return `<details class="original" id="source-evidence">
+<summary>Source evidence</summary>
+<ul class="ev-list">${rows.join('\n')}</ul>
+</details>`;
+}
+
 const day = (iso: string): string => (typeof iso === 'string' ? iso.slice(0, 10) : '');
+/** Shorten text for link previews without cutting a character in half. */
+const clip = (s: string, max: number): string => { const chars = Array.from(s.replace(/\s+/g, ' ').trim()); return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join(''); };
 
 export function renderBrief(row: BriefRow): string {
   const fields = loadFields(row.fields_json);
@@ -185,23 +242,32 @@ export function renderBrief(row: BriefRow): string {
   const deadline = fields.deadline.value;
   // Only briefs with eligibility data (format version 2) can be checked; older ones say so.
   const analysis = row.analysis_json === null ? null : loadAnalysis(row.analysis_json);
+  // Order: title, organisation, type, deadline (with its quote), "Can I apply?", application link with any fee warning,
+  // document checklist, timeline, sharing, source evidence and the original, then the disclaimer. Older briefs have no
+  // eligibility, fee or document data, so those parts are left out rather than shown empty.
   const body = `<h1 class="eyebrow">Opportunity brief</h1>
+${fieldSection('title', fields, row.original_text)}
+${fieldSection('organisation', fields, row.original_text)}
+${fieldSection('type', fields, row.original_text)}
+${fieldSection('deadline', fields, row.original_text, true)}
 ${analysis ? checkPanel(analysis.rules, analysis.unstated) : NO_ELIGIBILITY}
-${FIELD_KEYS.map((k) => fieldSection(k, fields, row.original_text)).join('\n')}
-${analysis ? feeSection(analysis.fees) + '\n' + documentsSection(analysis) : ''}
+${fieldSection('application_link', fields, row.original_text)}
+${analysis ? feeSection(analysis.fees) : ''}
+${analysis ? documentsSection(analysis, row.id) : ''}
+${timelineSection(fields.deadline, title, row.id)}
+${shareSection(title, fields.deadline)}
+${sourceEvidence(fields, analysis)}
 <details class="original">
 <summary>Full original announcement</summary>
 <pre>${esc(row.original_text)}</pre>
 </details>
 <p class="disclaimer">Made from user-pasted text. Not verified with the organiser.</p>
-<p class="meta">Created ${esc(day(row.created_at))} (UTC)</p>
-<section class="share" aria-label="Share this brief" data-title="${esc(title ?? '')}" data-deadline="${esc(deadline ?? '')}">
-<button type="button" class="btn" id="copy">Copy link</button>
-<a class="btn alt" id="whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
-<p id="copy-status" role="status" aria-live="polite"></p>
-</section>`;
-  const description = `Deadline: ${deadline ?? 'Not stated'}. Made from user-pasted text. Not verified with the organiser.`;
-  return page(title ? `${title} · OpportunityKit` : 'Opportunity brief · OpportunityKit', description, body, '<script type="module" src="/brief.js"></script>' + (analysis ? '\n<script type="module" src="/check.js"></script>' : ''));
+<p class="meta">Created ${esc(day(row.created_at))} (UTC)</p>`;
+  // The preview tags below are in the first HTML the server sends, so link previews work without any JavaScript.
+  // No canonical or og:url tag: this app has no configured public address, and one is never guessed.
+  const mark = deadline !== null && fields.deadline.status !== 'verified' ? ' (unverified)' : '';
+  const description = `Deadline: ${clip(deadline ?? 'Not stated', 120)}${mark}. Check if you can apply. Made from user-pasted text. Not verified with the organiser.`;
+  return page(title ? `${clip(title, 160)} · OpportunityKit` : 'Opportunity brief · OpportunityKit', description, body, '<script type="module" src="/brief.js"></script>' + (analysis ? '\n<script type="module" src="/check.js"></script>' : ''));
 }
 
 /** Records made by the early validation app. Shown as they are; never converted or re-extracted. */

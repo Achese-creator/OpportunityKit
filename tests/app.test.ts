@@ -957,7 +957,9 @@ describe('brief page: Can I apply?, documents and fees', () => {
     const { id } = await json(await post(app, ANNOUNCEMENT));
     const html = await (await get(app, `/r/${id}`, 'text/html')).text();
     expect(html).toContain('>Can I apply?</button>');
-    expect(html.indexOf('id="open-check"')).toBeLessThan(html.indexOf('id="f-title"'));
+    // Changed on purpose (prompt 3): the page order is now title, organisation, type, deadline, then the "Can I apply?" button.
+    expect(html.indexOf('id="open-check"')).toBeGreaterThan(html.indexOf('id="f-deadline"'));
+    expect(html.indexOf('id="open-check"')).toBeLessThan(html.indexOf('id="f-application_link"'));
     expect(html).toContain('Are you a university student?');
     expect(html).toContain('Show quote');
     expect(count(html, "Preferred, doesn't affect your result")).toBe(1);

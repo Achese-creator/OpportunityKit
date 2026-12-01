@@ -86,7 +86,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const html = (body: string, status = 200) =>
   new Response(body, { status, headers: { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept' } });
 
-const STATIC_FILES = new Set(['/style.css', '/home.js', '/brief.js', '/share.js', '/eligibility.js', '/check.js']);
+const STATIC_FILES = new Set(['/style.css', '/home.js', '/brief.js', '/share.js', '/eligibility.js', '/check.js', '/dates.js', '/timeline.js', '/calendar.js', '/checklist.js']);
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {

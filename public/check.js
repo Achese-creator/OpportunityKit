@@ -4,6 +4,7 @@
 //  - the Yes / No / Not sure buttons are created here, after load, so the browser has no form state to restore.
 //  - all text is set with textContent, never as HTML.
 import { evaluate } from './eligibility.js';
+import { shareOffer } from './share.js'; // builds the "Share this opportunity" link; it is never given the answers or the result
 
 const panel = document.getElementById('check-panel');
 const opener = document.getElementById('open-check');
@@ -123,6 +124,8 @@ function showResult() {
     resultBox.append(list);
   }
   if (rules.some((r) => !r.mandatory)) resultBox.append(el('p', 'caption', "Preferred criteria don't affect this result."));
+  const shareBox = shareOffer(document, window); // the brief only: title, deadline and link
+  if (shareBox) resultBox.append(shareBox);
   resultBox.focus();
 }
 

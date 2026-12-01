@@ -131,3 +131,33 @@ figcaption { margin-top: .45rem; font-size: .85rem; color: var(--muted); }
 .field.warning .label { color: var(--warn); }
 .field.warning .note { background: transparent; border-color: var(--warn); color: var(--ink); }
 @media (min-width: 34rem) { .check-actions { grid-template-columns: 2fr 1fr; } }
+
+/* Home page: how it works, action buttons */
+.steps { display: grid; gap: .6rem; margin: 0 0 1.5rem; padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; display: grid; gap: .1rem; padding: .8rem 1rem .8rem 3.2rem; background: var(--card); border: 1px solid var(--line); border-radius: .9rem; counter-increment: step; }
+.steps li::before { content: counter(step); position: absolute; left: .9rem; top: .8rem; width: 1.7rem; height: 1.7rem; display: grid; place-items: center; font-weight: 700; color: var(--accent-ink); background: var(--accent); border-radius: 999px; }
+.steps span { color: var(--muted); font-size: .92rem; }
+.actions { display: grid; gap: .6rem; }
+.message.error { padding: .7rem .9rem; border: 2px solid var(--err); border-radius: .75rem; }
+@media (min-width: 34rem) { .actions { grid-template-columns: 2fr 1fr; } }
+
+/* Brief page: status lines, checklist, timeline, source evidence */
+.field .caption { margin-top: .5rem; }
+.link { overflow-wrap: anywhere; }
+.value.small { font-size: 1rem; font-weight: 600; }
+.doc-line { display: flex; align-items: center; gap: .75rem; min-height: 3rem; cursor: pointer; }
+.doc-line input { flex: none; width: 1.6rem; height: 1.6rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.doc-line input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.doc-name { font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
+.docs .q-quote { margin: 0 0 .25rem; }
+.badge.neutral { color: var(--muted); background: transparent; border: 1px solid var(--muted); }
+.steps-list { margin: .75rem 0 .25rem; padding: 0; list-style: none; display: grid; gap: .5rem; }
+.step { padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .75rem; overflow-wrap: anywhere; }
+.step-text { font-weight: 600; }
+.step-date { color: var(--muted); }
+.warn-note { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
+.timeline .btn { margin-top: .75rem; }
+.share[hidden] { display: none; }
+.ev-list { margin: 0; padding: 0 1.1rem 1.1rem; list-style: none; display: grid; gap: 1rem; }
+.ev .label { margin-bottom: .15rem; }
+.result-share { margin: 1rem 0 0; }

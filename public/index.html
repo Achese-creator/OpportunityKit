@@ -15,11 +15,20 @@
       <p class="lede">Turn long opportunity announcements into clear, shareable briefs with source evidence.</p>
     </header>
 
+    <ol class="steps" aria-label="How it works">
+      <li><strong>Paste</strong><span>Paste an announcement. It is turned into a clear brief with source evidence.</span></li>
+      <li><strong>Share</strong><span>Send the link to your group, by WhatsApp or by copying it.</span></li>
+      <li><strong>Check eligibility</strong><span>Each person answers a few questions on their own device to see if they can apply.</span></li>
+    </ol>
+
     <form id="form" novalidate>
       <label class="label" for="text">Opportunity announcement</label>
       <textarea id="text" rows="12" autocomplete="off" placeholder="Paste the full announcement here" aria-describedby="counter note message"></textarea>
       <p id="counter" class="counter">0 / 15,000</p>
-      <button type="submit" class="btn" id="submit">Create opportunity brief</button>
+      <div class="actions">
+        <button type="submit" class="btn" id="submit">Create opportunity brief</button>
+        <button type="button" class="btn alt" id="example">Try an example</button>
+      </div>
       <p id="message" class="message" role="status" aria-live="polite"></p>
     </form>
 
