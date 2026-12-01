@@ -5,7 +5,11 @@ import { dirname } from 'node:path';
 import { complete, currentModelName, isRefusal } from './ai';
 import { MAX_BODY_BYTES, MAX_DAILY_LIMIT, createApp } from './app';
 
-// DAILY_AI_LIMIT can lower the cap (e.g. 3 for testing). It can never raise it above 20.
+// The public address of this app. It is the only source for canonical/og:url tags, copied and WhatsApp links, calendar
+// links and the origin a delete request must come from. It is never read from request headers. createApp normalises it.
+const PUBLIC_BASE_URL = 'https://puritan-ellipse-computer-carrot.artifacts.sant.ai';
+
+// DAILY_AI_LIMIT can lower the cap (e.g. 3 for testing). It can never raise it above MAX_DAILY_LIMIT (50): createApp refuses to start.
 const DAILY_LIMIT = Number(process.env.DAILY_AI_LIMIT ?? MAX_DAILY_LIMIT);
 
 // DATABASE_URL points at the persistent volume in deployment (/app/data), so records survive redeploys.
@@ -18,6 +22,7 @@ const app = createApp({
   isRefusal,
   modelName: async () => (await currentModelName())?.label ?? null,
   dailyLimit: DAILY_LIMIT,
+  publicBaseUrl: PUBLIC_BASE_URL,
   publicDir: `${import.meta.dir}/public`,
 });
 

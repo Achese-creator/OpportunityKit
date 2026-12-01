@@ -2,6 +2,7 @@
 // from today's date. Nothing is sent anywhere and nothing is stored. All text is set with textContent.
 import { dayNumber, addDays, findZone, formatDate, fromDayNumber, readDate, sameDay, todayParts } from './dates.js';
 import { buildIcs } from './calendar.js';
+import { pageUrl } from './share.js';
 
 export const STEPS = ['Check eligibility', 'Prepare documents', 'Review', 'Submit'];
 
@@ -91,7 +92,7 @@ export function mountTimeline(doc, win, now = new Date()) {
     button.type = 'button';
     button.addEventListener('click', () => {
       try {
-        const ics = buildIcs({ title: data.title, date: assessed.date, url: win.location.origin + win.location.pathname, briefId: data.brief, now: new Date() });
+        const ics = buildIcs({ title: data.title, date: assessed.date, url: pageUrl(data, win.location), briefId: data.brief, now: new Date() });
         const href = win.URL.createObjectURL(new win.Blob([ics], { type: 'text/calendar;charset=utf-8' }));
         const link = el(doc, 'a');
         link.href = href;

@@ -306,14 +306,15 @@ describe('H. daily limit', () => {
     expect((await post(ok.app, 'something else')).status).toBe(429);
   });
 
-  test('resets on a new UTC day and cannot be configured above 20', async () => {
+  // Changed on purpose (prompt 4): the hard maximum went from 20 to 50, so 21 is now allowed and 51 is the first refused value.
+  test('resets on a new UTC day and cannot be configured above 50', async () => {
     let t = Date.UTC(2026, 11, 1, 12);
     const { app } = makeEnv({ limit: 1, now: () => t });
     expect((await post(app, 'one')).status).toBe(201);
     expect((await post(app, 'two')).status).toBe(429);
     t = Date.UTC(2026, 11, 2, 0, 0, 1);
     expect((await post(app, 'two')).status).toBe(201);
-    expect(() => makeEnv({ limit: 21 })).toThrow();
+    expect(() => makeEnv({ limit: 51 })).toThrow();
   });
 
   test('page views, status and sharing never call the AI or use quota', async () => {

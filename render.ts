@@ -67,7 +67,9 @@ export function loadAnalysis(json: string): Analysis {
   return { rules, documents, fees, unstated };
 }
 
-export function page(title: string, description: string, body: string, script = ''): string {
+export function page(title: string, description: string, body: string, script = '', canonicalUrl: string | null = null): string {
+  // canonical and og:url exist only when a public address is configured, and then always with that address.
+  const canonical = canonicalUrl ? `\n<link rel="canonical" href="${esc(canonicalUrl)}">\n<meta property="og:url" content="${esc(canonicalUrl)}">` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -77,7 +79,7 @@ export function page(title: string, description: string, body: string, script = 
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 <meta property="og:title" content="${esc(title)}">
-<meta property="og:description" content="${esc(description)}">
+<meta property="og:description" content="${esc(description)}">${canonical}
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -196,9 +198,28 @@ ${full ? evidence(f.status, f.quote) : statusLine(f.status)}
 </section>`;
 }
 
+// The configured public address of this brief, for the copied link, WhatsApp text and calendar file. Absent when none is configured.
+const urlAttr = (url: string | null): string => (url ? ` data-url="${esc(url)}"` : '');
+
+// "Delete this brief". Hidden until deletion.js finds a delete key on this device, so nobody else ever sees the button.
+// The key itself is never in the page: it lives only in this device's storage.
+function deleteSection(briefId: string): string {
+  return `<section class="delete" id="delete" aria-labelledby="f-delete" data-brief="${esc(briefId)}" hidden>
+<h2 class="label" id="f-delete">Delete this brief</h2>
+<p class="caption">You created this brief on this device, so you can remove it.</p>
+<button type="button" class="btn danger" id="delete-open">Delete this brief</button>
+<div id="delete-confirm" class="delete-confirm" hidden>
+<p class="note">This permanently removes the brief and the announcement text for everyone who has the link. It cannot be undone, and the link will say the brief was removed.</p>
+<button type="button" class="btn danger" id="delete-yes">Yes, delete this brief</button>
+<button type="button" class="btn alt" id="delete-cancel">Cancel</button>
+</div>
+<p id="delete-status" class="caption" role="status" aria-live="polite"></p>
+</section>`;
+}
+
 // Where the timeline is worked out. The browser does it (timeline.js) from the stored deadline, its quote and its status.
-function timelineSection(f: StoredFields['deadline'], title: string | null, briefId: string): string {
-  return `<section class="field timeline" id="timeline" aria-labelledby="f-timeline" data-deadline="${esc(f.value ?? '')}" data-quote="${esc(f.quote ?? '')}" data-deadline-status="${f.status}" data-title="${esc(title ?? '')}" data-brief="${esc(briefId)}">
+function timelineSection(f: StoredFields['deadline'], title: string | null, briefId: string, url: string | null): string {
+  return `<section class="field timeline" id="timeline" aria-labelledby="f-timeline"${urlAttr(url)} data-deadline="${esc(f.value ?? '')}" data-quote="${esc(f.quote ?? '')}" data-deadline-status="${f.status}" data-title="${esc(title ?? '')}" data-brief="${esc(briefId)}">
 <h2 class="label" id="f-timeline">Preparation timeline</h2>
 <div id="timeline-body"><p class="note">The timeline is worked out in your browser, so it needs JavaScript.</p></div>
 <p id="timeline-status" class="caption" role="status" aria-live="polite"></p>
@@ -206,8 +227,8 @@ function timelineSection(f: StoredFields['deadline'], title: string | null, brie
 }
 
 // Hidden until brief.js has wired the buttons, so no button is ever shown dead.
-function shareSection(title: string | null, f: StoredFields['deadline']): string {
-  return `<section class="share" aria-label="Share this brief" data-title="${esc(title ?? '')}" data-deadline="${esc(f.value ?? '')}" data-deadline-status="${f.status}" hidden>
+function shareSection(title: string | null, f: StoredFields['deadline'], url: string | null): string {
+  return `<section class="share" aria-label="Share this brief"${urlAttr(url)} data-title="${esc(title ?? '')}" data-deadline="${esc(f.value ?? '')}" data-deadline-status="${f.status}" hidden>
 <button type="button" class="btn" id="copy">Copy link</button>
 <a class="btn alt" id="whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
 <p id="copy-status" role="status" aria-live="polite"></p>
@@ -236,7 +257,8 @@ const day = (iso: string): string => (typeof iso === 'string' ? iso.slice(0, 10)
 /** Shorten text for link previews without cutting a character in half. */
 const clip = (s: string, max: number): string => { const chars = Array.from(s.replace(/\s+/g, ' ').trim()); return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join(''); };
 
-export function renderBrief(row: BriefRow): string {
+export function renderBrief(row: BriefRow, baseUrl: string | null = null): string {
+  const publicUrl = baseUrl ? `${baseUrl}/r/${row.id}` : null;
   const fields = loadFields(row.fields_json);
   const title = fields.title.value;
   const deadline = fields.deadline.value;
@@ -254,20 +276,21 @@ ${analysis ? checkPanel(analysis.rules, analysis.unstated) : NO_ELIGIBILITY}
 ${fieldSection('application_link', fields, row.original_text)}
 ${analysis ? feeSection(analysis.fees) : ''}
 ${analysis ? documentsSection(analysis, row.id) : ''}
-${timelineSection(fields.deadline, title, row.id)}
-${shareSection(title, fields.deadline)}
+${timelineSection(fields.deadline, title, row.id, publicUrl)}
+${shareSection(title, fields.deadline, publicUrl)}
 ${sourceEvidence(fields, analysis)}
 <details class="original">
 <summary>Full original announcement</summary>
 <pre>${esc(row.original_text)}</pre>
 </details>
 <p class="disclaimer">Made from user-pasted text. Not verified with the organiser.</p>
-<p class="meta">Created ${esc(day(row.created_at))} (UTC)</p>`;
+<p class="meta">Created ${esc(day(row.created_at))} (UTC)</p>
+${analysis ? deleteSection(row.id) : ''}`;
   // The preview tags below are in the first HTML the server sends, so link previews work without any JavaScript.
-  // No canonical or og:url tag: this app has no configured public address, and one is never guessed.
+  // canonical and og:url use the configured public address only (never the Host or forwarded headers); without one they are left out.
   const mark = deadline !== null && fields.deadline.status !== 'verified' ? ' (unverified)' : '';
   const description = `Deadline: ${clip(deadline ?? 'Not stated', 120)}${mark}. Check if you can apply. Made from user-pasted text. Not verified with the organiser.`;
-  return page(title ? `${clip(title, 160)} · OpportunityKit` : 'Opportunity brief · OpportunityKit', description, body, '<script type="module" src="/brief.js"></script>' + (analysis ? '\n<script type="module" src="/check.js"></script>' : ''));
+  return page(title ? `${clip(title, 160)} · OpportunityKit` : 'Opportunity brief · OpportunityKit', description, body, '<script type="module" src="/brief.js"></script>' + (analysis ? '\n<script type="module" src="/check.js"></script>' : ''), publicUrl);
 }
 
 /** Records made by the early validation app. Shown as they are; never converted or re-extracted. */
@@ -284,6 +307,10 @@ ${quote ? `<figure class="evidence"><blockquote class="doubt">${esc(quote)}</blo
 <p class="disclaimer">This record was made by an early test version, before briefs had source evidence. It has not been checked against the original text or with the organiser.</p>
 <p class="meta">Created ${esc(day(String(row.created_at ?? '')))} (UTC)</p>`;
   return page(title ? `${title} · OpportunityKit` : 'Early validation record · OpportunityKit', 'An early validation record.', body);
+}
+
+export function renderRemoved(): string {
+  return page('Brief removed · OpportunityKit', 'This brief was removed.', '<h1 class="eyebrow">Brief removed</h1><p class="value">This brief was removed.</p>');
 }
 
 export function renderNotFound(): string {

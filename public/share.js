@@ -14,12 +14,24 @@ export function whatsappHref(title, deadline, url, deadlineStatus) {
   return 'https://wa.me/?text=' + encodeURIComponent(whatsappMessage(title, deadline, url, deadlineStatus));
 }
 
-/** The plain brief address: query string and hash are dropped. */
+/** The plain brief address from the browser's own location: query string and hash are dropped. Only the fallback, see pageUrl. */
 export const briefUrl = (loc) => loc.origin + loc.pathname;
+
+/**
+ * The public address of this brief. The server writes the configured public address into data-url, and that is used
+ * whenever it is a plain http(s) address. The browser's own location is only the fallback for a server with none configured.
+ */
+export function pageUrl(data, loc) {
+  try {
+    const u = new URL(String(data.url ?? ''));
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.origin + u.pathname;
+  } catch { /* no usable configured address */ }
+  return briefUrl(loc);
+}
 
 /** What to share, from the .share element's data attributes. */
 export function shareTargets(data, loc) {
-  const url = briefUrl(loc);
+  const url = pageUrl(data, loc);
   const message = whatsappMessage(data.title, data.deadline, url, data.deadlineStatus);
   return { url, message, href: whatsappHref(data.title, data.deadline, url, data.deadlineStatus), title: clean(data.title) || 'Opportunity brief' };
 }

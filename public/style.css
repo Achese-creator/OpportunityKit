@@ -161,3 +161,11 @@ figcaption { margin-top: .45rem; font-size: .85rem; color: var(--muted); }
 .ev-list { margin: 0; padding: 0 1.1rem 1.1rem; list-style: none; display: grid; gap: 1rem; }
 .ev .label { margin-bottom: .15rem; }
 .result-share { margin: 1rem 0 0; }
+
+/* Delete this brief (shown only on the device that created the brief) */
+.delete[hidden], .delete-confirm[hidden], #delete-open[hidden] { display: none; }
+.delete { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line, #e2e0d8); }
+.btn.danger { background: #8f1d1d; color: #fff; border-color: #8f1d1d; }
+.btn.danger:hover { background: #741515; }
+.delete-confirm { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
+.delete-confirm .note { flex-basis: 100%; margin: 0; }

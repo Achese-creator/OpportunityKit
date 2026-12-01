@@ -1,4 +1,5 @@
 // Home page behaviour. The server enforces every rule again; this only gives early, friendly feedback.
+import { saveDeleteKey } from './deletekey.js';
 const MAX = 15000;
 const form = document.getElementById('form');
 const text = document.getElementById('text');
@@ -75,6 +76,17 @@ form.addEventListener('submit', async (event) => {
     let data = {};
     try { data = await res.json(); } catch { /* handled below */ }
     if (res.ok && typeof data.url === 'string' && data.url.startsWith('/r/')) {
+      // Only a brand-new brief comes with a delete key. It goes straight to this device's storage and nowhere else.
+      if (!data.duplicate && typeof data.delete_token === 'string' && !saveDeleteKey(window, data.id, data.delete_token)) {
+        // Don't leave silently: the warning stays on screen next to the link, so it is seen before the brief opens.
+        say("Your brief was created, but this device can't save the key needed to delete it. If you leave or reload, you may not be able to delete this brief later. ", true);
+        const link = document.createElement('a');
+        link.href = data.url;
+        link.className = 'link';
+        link.textContent = 'Open your brief';
+        message.appendChild(link);
+        return;
+      }
       say(data.duplicate ? 'This announcement already has a brief. Opening it…' : 'Brief ready. Opening it…');
       location.assign(data.url);
       return;

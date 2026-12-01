@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "platform-validation",
+      "name": "opportunitykit",
       "dependencies": {
         "@anthropic-ai/sdk": "^0.40.0",
       },

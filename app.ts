@@ -3,12 +3,15 @@
 // imports the real AI client, so the only way to get a stubbed AI is to build an app in code
 // (tests do; index.ts, the live entry point, passes the real one).
 import type { Database } from 'bun:sqlite';
+import { timingSafeEqual } from 'node:crypto';
 import { BRIEF_FORMAT_VERSION, PROMPT_VERSION, SYSTEM_PROMPT, buildUserMessage, checkLink, normalizeText, parseExtraction, verifyAnalysis, verifyFields } from './extract';
-import { loadAnalysis, loadFields, renderBrief, renderLegacy, renderNotFound, type BriefRow } from './render';
+import { loadAnalysis, loadFields, renderBrief, renderLegacy, renderNotFound, renderRemoved, type BriefRow } from './render';
 
 export const MAX_CHARS = 15_000;
-export const MAX_DAILY_LIMIT = 20; // the daily cap may be lowered, never raised
+export const MAX_DAILY_LIMIT = 50; // the one daily-limit setting: the cap may be lowered (by DAILY_AI_LIMIT or code), never raised
 export const MAX_BODY_BYTES = 256 * 1024;
+const MAX_DELETE_BODY_BYTES = 1024; // a delete request holds one 43-character key
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes (256 bits), base64url
 const DEFAULT_AI_TIMEOUT_MS = 100_000; // the reply is longer now (fields plus rules), so it may take longer
 const DEFAULT_LOCK_TTL_MS = 180_000; // longer than the AI timeout, so a live call never outlives its lock
 
@@ -21,14 +24,28 @@ export type Deps = {
   modelName?: () => Promise<string | null>;
   dailyLimit: number;
   publicDir: string;
+  /** The one public address, e.g. https://example.org. Never taken from request headers. Without it no canonical/og:url is written and deleting is refused. */
+  publicBaseUrl?: string;
   now?: () => number;
   aiTimeoutMs?: number;
   lockTtlMs?: number;
 };
 
+/** The public origin, normalised once: scheme and host only (lower case, no trailing slash). Anything else is a configuration error. */
+export function normalizeBaseUrl(raw: string): string {
+  let url: URL;
+  try { url = new URL(String(raw).trim()); } catch { throw new Error('The public base URL is not a valid URL'); }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new Error('The public base URL must be an http(s) address with no path, query or credentials');
+  }
+  return url.origin;
+}
+
 /** Create tables if missing. Nothing is dropped or altered, so existing records are untouched. */
 export function initSchema(db: Database): void {
   db.exec('PRAGMA busy_timeout = 5000');
+  // Deleted rows (a removed brief's original text) are overwritten with zeros rather than left in the file's free space.
+  db.exec('PRAGMA secure_delete = ON');
   db.exec(`
     CREATE TABLE IF NOT EXISTS records (
       id TEXT PRIMARY KEY,
@@ -72,6 +89,17 @@ export function initSchema(db: Database): void {
       token TEXT NOT NULL,
       locked_at INTEGER NOT NULL
     );
+    -- Delete keys (prompt 4): only the SHA-256 hash of a key is stored, and only for briefs created after this existed.
+    -- A separate table, so no existing table is altered. Older briefs have no row here, so they cannot be deleted.
+    CREATE TABLE IF NOT EXISTS brief_tokens (
+      brief_id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL
+    );
+    -- What is left of a deleted brief: its public id and when it was removed. Nothing else.
+    CREATE TABLE IF NOT EXISTS removed_briefs (
+      id TEXT PRIMARY KEY,
+      removed_at TEXT NOT NULL
+    );
   `);
 }
 
@@ -86,8 +114,14 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const html = (body: string, status = 200) =>
   new Response(body, { status, headers: { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept' } });
 
-const STATIC_FILES = new Set(['/style.css', '/home.js', '/brief.js', '/share.js', '/eligibility.js', '/check.js', '/dates.js', '/timeline.js', '/calendar.js', '/checklist.js']);
+const STATIC_FILES = new Set(['/style.css', '/home.js', '/brief.js', '/share.js', '/eligibility.js', '/check.js', '/dates.js', '/timeline.js', '/calendar.js', '/checklist.js', '/deletekey.js', '/deletion.js']);
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const newDeleteToken = (): string => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+const hashToken = (token: string): string => new Bun.CryptoHasher('sha256').update(token).digest('hex');
+/** Compares two equal-length hex hashes without stopping at the first difference. */
+const sameHash = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -104,6 +138,7 @@ export function createApp(deps: Deps) {
   if (!Number.isInteger(dailyLimit) || dailyLimit < 0 || dailyLimit > MAX_DAILY_LIMIT) {
     throw new Error(`Daily limit must be a whole number from 0 to ${MAX_DAILY_LIMIT}`);
   }
+  const baseUrl = deps.publicBaseUrl === undefined ? null : normalizeBaseUrl(deps.publicBaseUrl); // normalised once
   initSchema(db);
 
   const day = () => new Date(now()).toISOString().slice(0, 10);
@@ -132,15 +167,23 @@ export function createApp(deps: Deps) {
     db.query('DELETE FROM locks WHERE norm_hash = ? AND token = ?').run(hash, token);
 
   const briefUrl = (id: string) => `/r/${id}`;
+  const publicFields = (id: string) => ({ id, url: briefUrl(id), ...(baseUrl ? { public_url: `${baseUrl}${briefUrl(id)}` } : {}) });
+
+  /** The request body as JSON, with the size enforced here on the bytes actually received (a Content-Length header alone can be absent or wrong). */
+  async function readJson(req: Request, maxBytes: number): Promise<{ ok: true; body: any } | { ok: false; res: Response }> {
+    if (Number(req.headers.get('content-length') ?? 0) > maxBytes) return { ok: false, res: json({ error: 'Request is too large.' }, 413) };
+    const raw = await req.text();
+    if (Buffer.byteLength(raw) > maxBytes) return { ok: false, res: json({ error: 'Request is too large.' }, 413) };
+    try { return { ok: true, body: JSON.parse(raw) }; } catch { return { ok: false, res: json({ error: 'Request body must be JSON.' }, 400) }; }
+  }
 
   async function createBrief(req: Request): Promise<Response> {
     if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
       return json({ error: 'Request must be JSON.' }, 415);
     }
-    if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return json({ error: 'Request is too large.' }, 413);
-
-    let body: { text?: unknown };
-    try { body = await req.json(); } catch { return json({ error: 'Request body must be JSON.' }, 400); }
+    const read = await readJson(req, MAX_BODY_BYTES);
+    if (!read.ok) return read.res;
+    const body: { text?: unknown } = read.body;
     if (typeof body?.text !== 'string') return json({ error: 'Paste an announcement first.' }, 400);
     const text = body.text;
     if (text.trim() === '') return json({ error: 'Paste an announcement first.' }, 400);
@@ -152,14 +195,18 @@ export function createApp(deps: Deps) {
     const hash = new Bun.CryptoHasher('sha256').update(norm).digest('hex');
 
     const gate = enter.immediate(hash);
-    if (gate.kind === 'existing') return json({ id: gate.id, url: briefUrl(gate.id), duplicate: true });
+    if (gate.kind === 'existing') return json({ ...publicFields(gate.id), duplicate: true }); // never a delete key
     if (gate.kind === 'busy') {
       return json({ error: 'This announcement is already being processed. Wait a few seconds and try again.', code: 'processing' }, 409);
     }
     if (gate.kind === 'limit') {
-      const tomorrow = Date.UTC(new Date(now()).getUTCFullYear(), new Date(now()).getUTCMonth(), new Date(now()).getUTCDate() + 1);
+      // The count is per UTC day, so the reset is the next 00:00 UTC.
+      const at = new Date(now());
+      const tomorrow = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1);
+      const reset = new Date(tomorrow);
+      const resetText = `${reset.getUTCDate()} ${MONTHS[reset.getUTCMonth()]} ${reset.getUTCFullYear()} at 00:00 UTC`;
       return json(
-        { error: `Today's limit of ${dailyLimit} new briefs has been reached. Briefs that already exist still open. Please try again tomorrow (the limit resets at midnight UTC).`, code: 'limit' },
+        { error: `Today's limit of ${dailyLimit} new briefs has been reached. Your pasted text is still here. The limit resets on ${resetText}. Briefs that already exist still open.`, code: 'limit', resets_at: reset.toISOString() },
         429,
         { 'Retry-After': String(Math.max(1, Math.ceil((tomorrow - now()) / 1000))) },
       );
@@ -182,15 +229,22 @@ export function createApp(deps: Deps) {
       if (deps.modelName) { try { model = await withTimeout(deps.modelName(), 2000, 'Model lookup'); } catch { /* optional metadata */ } }
 
       const id = crypto.randomUUID();
-      const saved = db.transaction(() => {
+      // The delete key is made here, stored only as a hash in the same transaction as the brief, and returned only below.
+      const saved = db.transaction((): { id: string; deleteKey: string | null } => {
         const r = db.query(
           `INSERT INTO briefs_v2 (id, format_version, original_text, norm_hash, fields_json, analysis_json, char_count, model, prompt_version)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(norm_hash) DO NOTHING`,
         ).run(id, BRIEF_FORMAT_VERSION, text, hash, JSON.stringify(fields), JSON.stringify(analysis), text.length, model, PROMPT_VERSION);
-        if (r.changes === 1) return id;
-        return (db.query('SELECT id FROM briefs_v2 WHERE norm_hash = ?').get(hash) as { id: string }).id;
+        if (r.changes === 1) {
+          const deleteKey = newDeleteToken();
+          db.query('INSERT INTO brief_tokens (brief_id, token_hash) VALUES (?, ?)').run(id, hashToken(deleteKey));
+          return { id, deleteKey };
+        }
+        return { id: (db.query('SELECT id FROM briefs_v2 WHERE norm_hash = ?').get(hash) as { id: string }).id, deleteKey: null };
       }).immediate();
-      return json({ id: saved, url: briefUrl(saved), duplicate: false }, 201);
+      // Someone else's brief for the same text (a lost race) is a duplicate and gets no key.
+      if (saved.deleteKey === null) return json({ ...publicFields(saved.id), duplicate: true });
+      return json({ ...publicFields(saved.id), duplicate: false, delete_token: saved.deleteKey }, 201, { 'Cache-Control': 'no-store' });
     } catch (err) {
       if (deps.isRefusal?.(err)) {
         console.error('AI refused:', (err as Error).message);
@@ -208,12 +262,16 @@ export function createApp(deps: Deps) {
     const wantsJson = accept.includes('application/json') && !accept.includes('text/html');
     const notFound = () => (wantsJson ? json({ error: 'Record not found.' }, 404) : html(renderNotFound(), 404));
     if (!ID_RE.test(id)) return notFound();
+    // A deleted brief leaves only its id behind, and the link says so.
+    if (db.query('SELECT 1 FROM removed_briefs WHERE id = ?').get(id)) {
+      return wantsJson ? json({ error: 'This brief was removed.' }, 410) : html(renderRemoved(), 410);
+    }
 
     // Version 2 first, then older briefs (shown as they are, without eligibility), then legacy records.
     const brief = (db.query('SELECT id, original_text, fields_json, analysis_json, format_version, created_at FROM briefs_v2 WHERE id = ?').get(id)
       ?? db.query('SELECT id, original_text, fields_json, NULL AS analysis_json, format_version, created_at FROM briefs WHERE id = ?').get(id)) as BriefRow | null;
     if (brief) {
-      if (!wantsJson) return html(renderBrief(brief));
+      if (!wantsJson) return html(renderBrief(brief, baseUrl));
       const fields = loadFields(brief.fields_json);
       const link = checkLink(fields.application_link.value, brief.original_text);
       const analysis = brief.analysis_json === null ? null : loadAnalysis(brief.analysis_json);
@@ -228,6 +286,38 @@ export function createApp(deps: Deps) {
     const legacy = db.query('SELECT id, title, deadline, deadline_quote, created_at FROM records WHERE id = ?').get(id) as Record<string, unknown> | null;
     if (legacy) return wantsJson ? json(legacy) : html(renderLegacy(legacy as any));
     return notFound();
+  }
+
+  // Deleting a brief. Only a request from the brief's own page on the configured address is accepted, and only with the
+  // key that was returned when the brief was created. CORS is not relied on: the Origin and Sec-Fetch-Site headers are checked here.
+  async function deleteBrief(req: Request, id: string): Promise<Response> {
+    if (baseUrl === null || req.headers.get('origin') !== baseUrl) {
+      return json({ error: 'Brief deletion only works from the brief page on its official address.', code: 'origin' }, 403);
+    }
+    const site = req.headers.get('sec-fetch-site');
+    if (site !== null && site !== 'same-origin') return json({ error: 'Brief deletion only works from the brief page on its official address.', code: 'origin' }, 403);
+    if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return json({ error: 'Request must be JSON.' }, 415);
+    const read = await readJson(req, MAX_DELETE_BODY_BYTES);
+    if (!read.ok) return read.res;
+    const key = read.body?.token;
+    if (typeof key !== 'string' || !TOKEN_RE.test(key)) return json({ error: 'A valid delete key is required.', code: 'token' }, 400);
+    if (!ID_RE.test(id)) return json({ error: 'Record not found.' }, 404);
+    if (db.query('SELECT 1 FROM removed_briefs WHERE id = ?').get(id)) return json({ error: 'This brief was removed.' }, 410);
+
+    // One transaction: the brief, its original text, its extracted data and the key hash go together. Only the id and the
+    // removal time stay. The daily counter is not touched, so deleting never gives allowance back.
+    const outcome = db.transaction((): 'deleted' | 'denied' => {
+      const stored = db.query('SELECT token_hash FROM brief_tokens WHERE brief_id = ?').get(id) as { token_hash: string } | null;
+      const exists = db.query('SELECT 1 FROM briefs_v2 WHERE id = ?').get(id);
+      // A brief with no key (older briefs), a missing brief and a wrong key all look the same from outside.
+      if (!stored || !exists || !sameHash(hashToken(key), stored.token_hash)) return 'denied';
+      db.query('DELETE FROM briefs_v2 WHERE id = ?').run(id);
+      db.query('DELETE FROM brief_tokens WHERE brief_id = ?').run(id);
+      db.query('INSERT OR IGNORE INTO removed_briefs (id, removed_at) VALUES (?, ?)').run(id, new Date(now()).toISOString());
+      return 'deleted';
+    }).immediate();
+    if (outcome === 'denied') return json({ error: "This device's delete key does not match this brief, so it was not deleted.", code: 'token' }, 403);
+    return json({ removed: true });
   }
 
   async function status(): Promise<Response> {
@@ -246,6 +336,8 @@ export function createApp(deps: Deps) {
       try {
         const { pathname } = new URL(req.url);
         if (req.method === 'POST' && pathname === '/api/briefs') return await createBrief(req);
+        const del = req.method === 'POST' ? pathname.match(/^\/api\/briefs\/([^/]+)\/delete$/) : null;
+        if (del) return await deleteBrief(req, del[1]);
         if (req.method === 'GET') {
           if (pathname === '/') return staticFile('index.html');
           if (STATIC_FILES.has(pathname)) return staticFile(pathname.slice(1));

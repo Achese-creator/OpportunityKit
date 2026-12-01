@@ -1,5 +1,5 @@
 {
-  "name": "platform-validation",
+  "name": "opportunitykit",
   "private": true,
   "scripts": {
     "start": "bun run index.ts",

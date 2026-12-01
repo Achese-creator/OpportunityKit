@@ -226,6 +226,7 @@ export function loadPage(html: string, opts: { storage?: StorageMode; stored?: R
   const blobs = new Map<string, Blob>();
   const listeners: Record<string, ((e: any) => void)[]> = {};
   const copied: string[] = [];
+  const navigations: string[] = []; // addresses the page asked the browser to go to (location.replace / assign)
   const document = {
     body,
     getElementById: (id: string) => root.querySelector(`#${id}`),
@@ -237,7 +238,7 @@ export function loadPage(html: string, opts: { storage?: StorageMode; stored?: R
     set cookie(_v: string) { touched.push('cookie write'); },
   };
   const window: any = {
-    location: { origin: opts.origin ?? 'https://opps.example', pathname: opts.path ?? '/r/abc-123', search: '', hash: '' },
+    location: { origin: opts.origin ?? 'https://opps.example', pathname: opts.path ?? '/r/abc-123', search: '', hash: '', replace: (u: string) => { navigations.push(u); }, assign: (u: string) => { navigations.push(u); } },
     navigator: {
       ...(opts.clipboard === false ? {} : { clipboard: { writeText: async (t: string) => { copied.push(t); } } }),
       ...(opts.share ? { share: opts.share } : {}),
@@ -262,7 +263,7 @@ export function loadPage(html: string, opts: { storage?: StorageMode; stored?: R
     return e;
   };
   return {
-    document, window, root, touched, calls, downloads, copied, data,
+    document, window, root, touched, calls, downloads, copied, data, navigations,
     byId: (id: string) => root.querySelector(`#${id}`)!,
     $: (sel: string) => root.querySelector(sel)!,
     $$: (sel: string) => root.querySelectorAll(sel),
