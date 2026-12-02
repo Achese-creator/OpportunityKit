@@ -340,7 +340,9 @@ export function createApp(deps: Deps) {
         if (del) return await deleteBrief(req, del[1]);
         if (req.method === 'GET') {
           if (pathname === '/') return staticFile('index.html');
-          if (pathname === '/app') return staticFile('app.html');
+          if (pathname === '/workspace') return staticFile('workspace.html');
+          // The workspace's earlier address keeps working: a permanent redirect, with the same security headers as every page.
+          if (pathname === '/app') return new Response(null, { status: 308, headers: { ...SECURITY_HEADERS, Location: '/workspace', 'Cache-Control': 'no-cache' } });
           if (STATIC_FILES.has(pathname)) return staticFile(pathname.slice(1));
           if (pathname === '/api/status') return await status();
           if (pathname.startsWith('/r/')) return getRecord(req, pathname.slice(3));

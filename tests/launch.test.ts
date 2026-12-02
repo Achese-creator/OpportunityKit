@@ -228,8 +228,8 @@ describe('daily limit of 50', () => {
   test('the home page script shows the real limit message and keeps the pasted text', async () => {
     const t = Date.UTC(2026, 11, 1, 15, 30);
     const { app } = makeApp({ limit: 0, now: () => t });
-    const html = await (await get(app, '/')).text();
-    const page = loadPage(html, { origin: BASE, path: '/' });
+    const html = await (await get(app, '/workspace')).text(); // the paste form lives in the workspace
+    const page = loadPage(html, { origin: BASE, path: '/workspace' });
     const undo = page.install();
     try {
       globalThis.fetch = browserFetch(app);
@@ -758,8 +758,8 @@ describe('deleting a brief', () => {
 
 describe('creating a brief from the home page keeps the delete key on the device', () => {
   async function openHome(app: App, opts: Parameters<typeof loadPage>[1] = {}) {
-    const html = await (await get(app, '/')).text();
-    const page = loadPage(html, { origin: BASE, path: '/', ...opts });
+    const html = await (await get(app, '/workspace')).text(); // the paste form lives in the workspace
+    const page = loadPage(html, { origin: BASE, path: '/workspace', ...opts });
     const undo = page.install();
     const calls: { url: string; init: any }[] = [];
     globalThis.fetch = browserFetch(app, calls);
@@ -1083,7 +1083,7 @@ describe('hardening', () => {
     const { app } = makeApp();
     const { id, token } = await create(app);
     const responses = [
-      await get(app, '/'), await get(app, `/r/${id}`), await get(app, '/r/nope'), await get(app, '/style.css'), await get(app, '/deletion.js'), await get(app, '/deletekey.js'),
+      await get(app, '/'), await get(app, '/workspace'), await get(app, '/app'), await get(app, `/r/${id}`), await get(app, '/r/nope'), await get(app, '/style.css'), await get(app, '/deletion.js'), await get(app, '/deletekey.js'),
       await get(app, '/nope'), await del(app, id, 'A'.repeat(43)), await del(app, id, token), await get(app, `/r/${id}`),
     ];
     for (const r of responses) {
@@ -1096,9 +1096,12 @@ describe('hardening', () => {
 
   test('the files the browser can load are exactly the allowed list, with no way to read other files', async () => {
     const { app } = makeApp();
-    const served = readdirSync(PUBLIC).filter((f) => f !== 'index.html').sort();
+    const PAGES = ['index.html', 'workspace.html']; // pages are served at their routes ("/" and "/workspace"), never by file name
+    const served = readdirSync(PUBLIC).filter((f) => !PAGES.includes(f)).sort();
     for (const f of served) expect((await get(app, `/${f}`)).status, f).toBe(200);
-    for (const path of ['/app.ts', '/index.ts', '/ai.ts', '/extract.ts', '/render.ts', '/package.json', '/data/app.db', '/README.md', '/../app.ts', '/%2e%2e/app.ts', '/tests/launch.test.ts', '/.santai/dev.log']) {
+    for (const route of ['/', '/workspace']) expect((await get(app, route)).status, route).toBe(200);
+    for (const f of PAGES) expect((await get(app, `/${f}`)).status, f).toBe(404);
+    for (const path of ['/app.html', '/app.ts', '/index.ts', '/ai.ts', '/extract.ts', '/render.ts', '/package.json', '/data/app.db', '/README.md', '/../app.ts', '/%2e%2e/app.ts', '/tests/launch.test.ts', '/.santai/dev.log']) {
       const r = await get(app, path);
       expect(r.status, path).toBe(404);
     }

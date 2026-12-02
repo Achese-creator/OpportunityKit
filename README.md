@@ -12,6 +12,12 @@ Opportunity announcements are long, and a group of people often needs to answer 
 
 A brief also has a document checklist (ticks stay on the device), a suggested preparation timeline and an "Add to calendar" file. The timeline and calendar appear only when the deadline is one exact, unambiguous date that is also in its quote.
 
+## Pages
+
+- `/`: the public landing page. It explains the product and shows a static, fictional example. It runs no script, calls no AI and creates nothing.
+- `/workspace`: where announcements are pasted and briefs are created. (`/app`, its earlier address, redirects here permanently.)
+- `/r/:id`: a public brief. Existing links keep working.
+
 ## Source quotes and "Not stated"
 
 For every item it extracts, the AI must give a quotation from the announcement. The server then checks that the quotation really appears in the pasted text:
@@ -63,5 +69,5 @@ Configuration:
 - `app.ts`: server logic, built by `createApp(deps)` so tests can pass a stubbed AI.
 - `extract.ts`: the AI prompt, parsing and quote checking.
 - `render.ts`: server-rendered brief pages.
-- `public/`: browser scripts and styles.
+- `public/`: the landing page (`index.html`), the workspace (`workspace.html`), browser scripts and the stylesheet.
 - `tests/`: tests, which never call the real AI.

@@ -83,11 +83,21 @@ export function page(title: string, description: string, body: string, script = 
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main class="wrap">
-<header><a class="brand" href="/">OpportunityKit</a></header>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="site-head">
+<div class="inner narrow bar">
+<a class="brand" href="/">OpportunityKit</a>
+<nav class="nav" aria-label="Main"><a class="nav-link keep" href="/workspace">New brief</a></nav>
+</div>
+</header>
+<main class="inner narrow wrap" id="main">
 ${body}
-<footer class="foot"><a href="/">Got another opportunity? Create a brief.</a></footer>
 </main>
+<footer class="site-foot">
+<div class="inner narrow">
+<p><a class="foot-link" href="/workspace">Got another opportunity? Create a brief.</a></p>
+</div>
+</footer>
 ${script}
 </body>
 </html>`;
@@ -186,6 +196,18 @@ ${evidence(fees.status, fees.quote)}
 </section>`;
 }
 
+// Title, organisation and type are one description list: each is a term with its value and status. A stated title is the page's
+// h1, and its term stays in the page for screen readers only, because the heading already says what it is.
+function metaItem(key: 'title' | 'organisation' | 'type', fields: StoredFields): string {
+  const f = fields[key];
+  const value = f.value === null
+    ? '<p class="value empty">Not stated</p>'
+    : key === 'title' ? `<h1 class="value big">${esc(f.value)}</h1>` : `<p class="value">${esc(f.value)}</p>`;
+  const labelClass = key === 'title' && f.value !== null ? 'label sr-only' : 'label';
+  return `<div class="field meta-item" data-meta="${key}"><dt class="${labelClass}" id="f-${key}">${LABELS[key]}</dt><dd>${value}
+${statusLine(f.status)}</dd></div>`;
+}
+
 // full: the quote is shown under the value (the deadline). Otherwise only the status shows here, and the quote is in Source evidence.
 function fieldSection(key: FieldKey, fields: StoredFields, original: string, full = false): string {
   const f = fields[key];
@@ -270,14 +292,15 @@ export function renderBrief(row: BriefRow, baseUrl: string | null = null): strin
   // Order: title, organisation, type, deadline (with its quote), "Can I apply?", application link with any fee warning,
   // document checklist, timeline, sharing, source evidence and the original, then the disclaimer. Older briefs have no
   // eligibility, fee or document data, so those parts are left out rather than shown empty.
-  const body = `<h1 class="kicker">Opportunity brief</h1>
-<div class="summary">
-${fieldSection('title', fields, row.original_text)}
-<div class="pair">
-${fieldSection('organisation', fields, row.original_text)}
-${fieldSection('type', fields, row.original_text)}
-</div>
+  // The page always has exactly one h1: the title when there is one, otherwise a plain "Opportunity brief" heading.
+  const body = `${title === null ? '<h1 class="sr-only">Opportunity brief</h1>\n' : ''}<div class="summary">
+<dl class="brief-head">
+${metaItem('title', fields)}
+${metaItem('organisation', fields)}
+${metaItem('type', fields)}
+</dl>
 ${fieldSection('deadline', fields, row.original_text, true)}
+<p class="caption caveat">A found quote only shows that the words appear in the announcement. It does not prove they were read correctly, so read the quote yourself.</p>
 </div>
 ${analysis ? checkPanel(analysis.rules, analysis.unstated) : NO_ELIGIBILITY}
 ${fieldSection('application_link', fields, row.original_text)}
@@ -317,9 +340,9 @@ ${quote ? `<figure class="evidence"><blockquote class="doubt">${esc(quote)}</blo
 }
 
 export function renderRemoved(): string {
-  return page('Brief removed · OpportunityKit', 'This brief was removed.', '<section class="state"><h1>Brief removed</h1><p class="value">This brief was removed.</p><p class="caption">The announcement text was deleted, so this link no longer opens a brief.</p><a class="btn" href="/">Create a new brief</a></section>');
+  return page('Brief removed · OpportunityKit', 'This brief was removed.', '<section class="state"><h1>Brief removed</h1><p class="value">This brief was removed.</p><p class="caption">The announcement text was deleted, so this link no longer opens a brief.</p><a class="btn" href="/workspace">Create a new brief</a></section>');
 }
 
 export function renderNotFound(): string {
-  return page('Brief not found · OpportunityKit', 'Brief not found.', '<section class="state"><h1>Brief not found</h1><p class="value">This link does not match a brief. Check that the whole link was copied.</p><a class="btn" href="/">Create a new brief</a></section>');
+  return page('Brief not found · OpportunityKit', 'Brief not found.', '<section class="state"><h1>Brief not found</h1><p class="value">This link does not match a brief. Check that the whole link was copied.</p><a class="btn" href="/workspace">Create a new brief</a></section>');
 }

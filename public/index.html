@@ -3,121 +3,208 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OpportunityKit</title>
+  <title>OpportunityKit: clear, shareable briefs from opportunity announcements</title>
   <meta name="description" content="Turn long opportunity announcements into clear, shareable briefs with source evidence.">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <a class="skip" href="#main">Skip to main content</a>
   <header class="site-head">
     <div class="inner bar">
       <a class="brand" href="/">OpportunityKit</a>
       <nav class="nav" aria-label="Main">
         <a class="nav-link" href="#how">How it works</a>
-        <a class="nav-link" href="#limits">What it won't do</a>
-        <a class="btn nav-cta" href="/app">Open workspace</a>
+        <a class="nav-link" href="#why">Why OpportunityKit</a>
+        <a class="nav-link" href="#limits">Limitations</a>
+        <a class="btn nav-cta" href="/workspace">Open workspace</a>
       </nav>
     </div>
   </header>
-  <main>
+  <main id="main">
     <section class="hero" aria-labelledby="headline">
-      <div class="inner">
+      <div class="inner hero-grid">
         <h1 id="headline">Paste once. Your whole group knows who can apply.</h1>
-        <p class="lede">Turn long opportunity announcements into clear, shareable briefs with source evidence.</p>
-        <div class="hero-actions">
-          <a class="btn cta" href="/app">Open the workspace</a>
-          <a class="btn alt cta" href="#example">See an example</a>
+        <div>
+          <p class="lede">Turn opportunity announcements into clear, shareable briefs. Help everyone understand the requirements before applying.</p>
+          <div class="hero-actions">
+            <a class="btn cta" href="/workspace">Open OpportunityKit</a>
+          </div>
+          <p class="hero-note">No sign-in required. Create a brief and share it with your group.</p>
         </div>
-        <p class="hero-note">No sign-in. Briefs are public to anyone with the link.</p>
       </div>
     </section>
 
-    <!-- Static page content. It is not connected to anything: it creates no brief, calls no AI and saves nothing. -->
-    <div id="example"></div>
+    <!-- Static page content. It is not connected to anything: it creates no brief, calls no AI, saves nothing and uses no script. -->
+    <div id="example">
     <section class="demo" aria-labelledby="demo-title">
-<div class="inner">
-      <p class="tag">Fictional example</p>
-      <h2 id="demo-title">From a long announcement to clear facts</h2>
-      <div class="demo-grid">
-        <div>
-          <h3>What you paste</h3>
-          <div class="source">
-            <p class="source-title">Lantern Hackathon (fictional)</p>
-            <p><mark>Open to current university students or people who graduated in 2026.</mark></p>
-            <p><mark>Applicants must be at least 18.</mark> Design experience is preferred but not required.</p>
-            <p><mark>Submit a CV and a project idea.</mark></p>
-            <p><mark>There is a $10 application fee.</mark> <mark>Submit by 12 December 2026.</mark></p>
-            <p>Apply at https://example.org/lantern</p>
+      <div class="inner">
+        <div class="demo-head">
+          <p class="tag">Fictional example</p>
+          <h2 id="demo-title">From a long announcement to a clear brief</h2>
+          <p class="demo-lede">Every fact keeps the sentence it came from. Highlighted sentences were found word for word in the announcement.</p>
+        </div>
+        <div class="demo-grid">
+          <div class="demo-before">
+            <h3 class="panel-title">What you paste</h3>
+            <div class="source">
+              <p class="source-title"><mark>Lantern Hackathon (fictional)</mark></p>
+              <p><mark>Open to current university students or people who graduated in 2026.</mark></p>
+              <p><mark>Applicants must be at least 18.</mark> Design experience is preferred but not required.</p>
+              <p><mark>Submit a CV and a project idea.</mark></p>
+              <p><mark>There is a $10 application fee.</mark> <mark>Submit by 12 December 2026.</mark></p>
+              <p>Apply at https://example.org/lantern</p>
+            </div>
+          </div>
+          <div>
+            <h3 class="panel-title">What your group sees</h3>
+            <div class="mock">
+              <dl class="facts">
+                <div class="fact">
+                  <dt class="label">Title</dt>
+                  <dd>
+                    <p class="value big">Lantern Hackathon (fictional)</p>
+                    <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
+                  </dd>
+                </div>
+                <div class="fact">
+                  <dt class="label">Organisation</dt>
+                  <dd>
+                    <p class="value">Lantern Collective</p>
+                    <figure class="evidence">
+                      <blockquote class="doubt">Presented by the Lantern Collective</blockquote>
+                      <figcaption><span class="badge warn">Unverified</span> This quote was not found in the announcement, so it is not highlighted.</figcaption>
+                    </figure>
+                  </dd>
+                </div>
+                <div class="fact">
+                  <dt class="label">Deadline</dt>
+                  <dd>
+                    <p class="value">12 December 2026</p>
+                    <figure class="evidence">
+                      <blockquote><mark>Submit by 12 December 2026.</mark></blockquote>
+                      <figcaption><span class="badge ok">Quote found</span> in the announcement</figcaption>
+                    </figure>
+                  </dd>
+                </div>
+                <div class="fact">
+                  <dt class="label">Documents</dt>
+                  <dd>
+                    <p class="value">CV, project idea</p>
+                    <figure class="evidence">
+                      <blockquote><mark>Submit a CV and a project idea.</mark></blockquote>
+                      <figcaption><span class="badge ok">Quote found</span> in the announcement</figcaption>
+                    </figure>
+                  </dd>
+                </div>
+                <div class="fact warning">
+                  <dt class="label">Warning: a fee was found</dt>
+                  <dd>
+                    <p class="value">$10 application fee</p>
+                    <figure class="evidence">
+                      <blockquote><mark>There is a $10 application fee.</mark></blockquote>
+                      <figcaption><span class="badge ok">Quote found</span> in the announcement</figcaption>
+                    </figure>
+                    <p class="caption">Check the original announcement before you pay anything.</p>
+                  </dd>
+                </div>
+                <div class="fact">
+                  <dt class="label">Location</dt>
+                  <dd><p class="value empty">Not stated</p></dd>
+                </div>
+              </dl>
+              <div class="preview">
+                <h4 class="label">Check if you can apply</h4>
+                <ul class="asks">
+                  <li>
+                    <p class="q-text">Are you at least 18 years old?</p>
+                    <blockquote><mark>Applicants must be at least 18.</mark></blockquote>
+                    <p class="caption">Sample answer: Yes</p>
+                  </li>
+                  <li>
+                    <p class="q-text">Are you a current university student?</p>
+                    <blockquote><mark>Open to current university students or people who graduated in 2026.</mark></blockquote>
+                    <p class="caption">Sample answer: Not sure</p>
+                  </li>
+                </ul>
+                <p class="result-label need_to_confirm">Need to confirm</p>
+                <p class="caption">Preview only. On a real brief, each person answers on their own device and the answers are not sent or saved.</p>
+              </div>
+            </div>
           </div>
         </div>
-        <div>
-          <h3>What your group sees</h3>
-          <ul class="facts">
-            <li class="fact">
-              <p class="label">Deadline</p>
-              <p class="value">12 December 2026</p>
-              <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
-            </li>
-            <li class="fact">
-              <p class="label">Who can apply</p>
-              <p class="value">Current university students, or people who graduated in 2026</p>
-              <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
-            </li>
-            <li class="fact">
-              <p class="label">Age</p>
-              <p class="value">At least 18</p>
-              <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
-            </li>
-            <li class="fact">
-              <p class="label">Documents</p>
-              <p class="value">CV, project idea</p>
-              <p class="caption"><span class="badge ok">Quote found</span> in the announcement</p>
-            </li>
-            <li class="fact warning">
-              <p class="label">Warning: a fee was found</p>
-              <p class="value">$10 application fee</p>
-              <p class="caption">Check the original announcement before you pay anything.</p>
-            </li>
-            <li class="fact">
-              <p class="label">Location</p>
-              <p class="value empty">Not stated</p>
-            </li>
-          </ul>
+        <p class="demo-note">Made-up text, for illustration only. A highlight means the words were found in the announcement. It does not prove they were read correctly. A dashed amber quote was not found, so it is never highlighted.</p>
+      </div>
+    </section>
+    </div>
+
+    <section id="how" class="band" aria-labelledby="how-title">
+      <div class="inner">
+        <h2 id="how-title">How it works</h2>
+        <ol class="steps">
+          <li><strong>Paste</strong><span>Paste the announcement. OpportunityKit reads it and builds a structured brief, with the source sentence behind each fact.</span></li>
+          <li><strong>Share</strong><span>Send the link to your group, by WhatsApp or by copying it. Anyone with the link can read the brief.</span></li>
+          <li><strong>Check if you can apply</strong><span>Each person answers a few questions on their own device. Their answers are not sent or saved.</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="why" class="band tint" aria-labelledby="why-title">
+      <div class="inner split">
+        <h2 id="why-title">Why OpportunityKit</h2>
+        <ul class="rows">
+          <li><strong>Easier to find.</strong><span>The deadline, documents, fees and requirements sit in one clear place instead of a long message.</span></li>
+          <li><strong>Backed by quotations.</strong><span>Each fact comes with the sentence it was based on, so you can see where it came from and read it yourself.</span></li>
+          <li><strong>Missing information says so.</strong><span>If the announcement doesn't say, the brief says "Not stated" instead of guessing.</span></li>
+          <li><strong>Everyone checks for themselves.</strong><span>Each person answers a few questions on their own device and sees which requirements they meet and which need confirming.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="limits" class="band" aria-labelledby="limits-title">
+      <div class="inner">
+        <h2 id="limits-title">Limitations and privacy</h2>
+        <div class="two">
+          <div>
+            <h3>What it won't do</h3>
+            <ul class="rows">
+              <li><strong>It can misread or leave out requirements.</strong><span>An AI reads the announcement, and AI makes mistakes. Always check the original announcement.</span></li>
+              <li><strong>It doesn't guess missing details.</strong><span>If the announcement doesn't say, the brief says "Not stated".</span></li>
+              <li><strong>A found quote doesn't prove the reading is right.</strong><span>"Quote found" only means the sentence appears in the announcement. Read it yourself.</span></li>
+              <li><strong>Briefs are public and not verified with the organiser.</strong><span>Anyone with the link can read a brief. Check the original announcement before you act.</span></li>
+            </ul>
+          </div>
+          <div>
+            <h3>Privacy</h3>
+            <ul class="rows">
+              <li><strong>What you paste is stored.</strong><span>The text is sent to an AI model to be read and is stored so the brief can be opened. Don't paste private information.</span></li>
+              <li><strong>Your answers stay on your device.</strong><span>Eligibility answers and checklist ticks are not sent to the server.</span></li>
+              <li><strong>You can delete a brief you made.</strong><span>From the same browser and device that created it. There are no accounts.</span></li>
+            </ul>
+          </div>
         </div>
       </div>
-      <p class="demo-note">Made-up text, for illustration only. The highlighted sentences are the ones a real brief would quote back to you as evidence.</p>
-</div>
     </section>
-    <section id="how" class="band" aria-labelledby="how-title">
-<div class="inner">
-      <h2 id="how-title">How it works</h2>
-      <ol class="steps">
-        <li><strong>Paste</strong><span>Paste an announcement. It is turned into a clear brief with source evidence.</span></li>
-        <li><strong>Share</strong><span>Send the link to your group, by WhatsApp or by copying it.</span></li>
-        <li><strong>Check if you can apply</strong><span>Each person answers a few questions on their own device. Their answers are not sent or saved.</span></li>
-      </ol>
-</div>
-    </section>
-    <section id="limits" class="band" aria-labelledby="limits-title">
-<div class="inner">
-      <h2 id="limits-title">What it won't do</h2>
-      <ul class="limits">
-        <li><strong>It doesn't guess missing details.</strong><span>If the announcement doesn't say, the brief says "Not stated".</span></li>
-        <li><strong>A found quote doesn't prove the reading is right.</strong><span>"Quote found" only means the sentence appears in the announcement. Read it yourself.</span></li>
-        <li><strong>Briefs are public and not verified with the organiser.</strong><span>Anyone with the link can read a brief. Check the original announcement before you act.</span></li>
-      </ul>
-</div>
-    </section>
-    <section class="cta-band" aria-labelledby="cta-title">
+
+    <section class="closing" aria-labelledby="closing-title">
       <div class="inner">
-        <h2 id="cta-title">Have an announcement to share?</h2>
-        <a class="btn alt cta" href="/app">Open the workspace</a>
+        <h2 id="closing-title">Have an announcement to share?</h2>
+        <p class="lede">Paste it once and send your group the link.</p>
+        <a class="btn cta" href="/workspace">Open OpportunityKit</a>
       </div>
     </section>
   </main>
   <footer class="site-foot">
-    <div class="inner">
-      <p>Made from user-pasted text. Not verified with the organiser.</p>
-      <p>Briefs are public to anyone with the link.</p>
+    <div class="inner foot-grid">
+      <nav aria-label="Footer" class="foot-nav">
+        <a href="/workspace">Open workspace</a>
+        <a href="#how">How it works</a>
+        <a href="#why">Why OpportunityKit</a>
+        <a href="#limits">Limitations and privacy</a>
+      </nav>
+      <div>
+        <p>Made from user-pasted text. Not verified with the organiser.</p>
+        <p>Briefs are public to anyone with the link.</p>
+      </div>
     </div>
   </footer>
 </body>

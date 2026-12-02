@@ -939,7 +939,7 @@ describe('home page', () => {
   type Pending = { resolve: (r: Response) => void; reject: (e: unknown) => void; body: any };
   async function openHome(opts: { confirm?: (q: string) => boolean } = {}) {
     const { app } = makeApp();
-    const html = await (await get(app, '/')).text();
+    const html = await (await get(app, '/workspace')).text(); // the paste form lives in the workspace
     const page = loadPage(html, opts);
     undo = page.install();
     const requests: Pending[] = [];
@@ -953,7 +953,9 @@ describe('home page', () => {
   const jsonRes = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
   test('the page explains the three steps, in order: Paste, Share, Check if you can apply', async () => {
-    const { page } = await openHome();
+    // The explanation belongs to the landing page ("/"), not the workspace.
+    const { app } = makeApp();
+    const page = loadPage(await (await get(app, '/')).text());
     const steps = page.$('.steps').querySelectorAll('li').map((li) => li.querySelector('strong')!.textContent);
     expect(steps).toEqual(['Paste', 'Share', 'Check if you can apply']);
   });
