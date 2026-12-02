@@ -81,13 +81,13 @@ export function page(title: string, description: string, body: string, script = 
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">${canonical}
 <link rel="stylesheet" href="/style.css">
-</head>
 <body>
-<a class="skip" href="#main">Skip to main content</a>
 <header class="site-head">
 <div class="inner narrow bar">
 <a class="brand" href="/">OpportunityKit</a>
-<nav class="nav" aria-label="Main"><a class="nav-link keep" href="/workspace">New brief</a></nav>
+<nav class="nav" aria-label="Main navigation">
+<a class="btn nav-cta" href="/workspace">Create a brief</a>
+</nav>
 </div>
 </header>
 <main class="inner narrow wrap" id="main">
