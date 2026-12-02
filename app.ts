@@ -340,6 +340,7 @@ export function createApp(deps: Deps) {
         if (del) return await deleteBrief(req, del[1]);
         if (req.method === 'GET') {
           if (pathname === '/') return staticFile('index.html');
+          if (pathname === '/app') return staticFile('app.html');
           if (STATIC_FILES.has(pathname)) return staticFile(pathname.slice(1));
           if (pathname === '/api/status') return await status();
           if (pathname.startsWith('/r/')) return getRecord(req, pathname.slice(3));

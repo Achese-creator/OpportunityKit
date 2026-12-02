@@ -134,7 +134,7 @@ ${r.ambiguous ? '<p class="note">The wording here is vague or complicated, so it
   const missing = UNSTATED_KEYS.filter((k) => unstated[k]);
   const notStated = missing.length === 0 ? '' : `<div class="unstated"><h3 class="label">Not mentioned</h3><ul>${missing.map((k) => `<li>${UNSTATED_LABELS[k]}: Not stated in the announcement</li>`).join('')}</ul></div>`;
   return `<section class="check" aria-labelledby="f-check">
-<h2 class="label section-title" id="f-check">Eligibility check</h2>
+<h2 class="label" id="f-check">Eligibility check</h2>
 <button type="button" class="btn cta" id="open-check" aria-expanded="false" aria-controls="check-panel">Can I apply?</button>
 <div class="check-panel" id="check-panel">
 <p class="note">Answer these questions about yourself. Your answers stay on this page: they are not sent anywhere or saved, and reloading clears them. You don't have to answer every question.</p>
@@ -162,7 +162,7 @@ ${d.status === 'verified' ? '' : '<p class="caption"><span class="badge warn">Un
 <details class="q-quote"><summary>Show quote</summary>${evidence(d.status, d.quote || null)}</details>
 </li>`).join('')}</ul>
 <p id="checklist-status" class="caption" role="status" aria-live="polite"></p>`;
-  return `<section class="field" aria-labelledby="f-documents"><h2 class="label section-title" id="f-documents">Document checklist</h2>
+  return `<section class="field" aria-labelledby="f-documents"><h2 class="label" id="f-documents">Document checklist</h2>
 <div id="checklist" data-brief="${esc(briefId)}">
 ${analysis.documents.length === 0 ? '' : '<p class="caption">Tick off each document as you get it ready. Ticks are kept on this device only.</p>'}
 ${items}
@@ -184,24 +184,6 @@ function feeSection(fees: Analysis['fees']): string {
 ${evidence(fees.status, fees.quote)}
 <p class="note">Check the original announcement before you pay anything.</p>
 </section>`;
-}
-
-// Title, organisation and type are short facts about the brief, so they are one description list: the <dt> is the label,
-// the <dd> holds the value and its status. The title is the page's h1. Its label is only read aloud (the heading says it all)
-// until the title is "Not stated", when the label is shown so the page never shows a bare "Not stated".
-// No <div> inside a group: tests (and anything else) can cut a group out by its closing tag.
-function metaItem(key: 'title' | 'organisation' | 'type', fields: StoredFields): string {
-  const f = fields[key];
-  const empty = f.value === null;
-  const value = empty
-    ? '<p class="value empty">Not stated</p>'
-    : key === 'title' ? `<h1 class="value big">${esc(f.value!)}</h1>` : `<p class="value">${esc(f.value!)}</p>`;
-  const labelClass = key === 'title' && !empty ? 'label sr-only' : 'label';
-  return `<div class="field meta-item" data-meta="${key}">
-<dt class="${labelClass}" id="f-${key}">${LABELS[key]}</dt>
-<dd>${value}
-${statusLine(f.status)}</dd>
-</div>`;
 }
 
 // full: the quote is shown under the value (the deadline). Otherwise only the status shows here, and the quote is in Source evidence.
@@ -240,7 +222,7 @@ function deleteSection(briefId: string): string {
 // Where the timeline is worked out. The browser does it (timeline.js) from the stored deadline, its quote and its status.
 function timelineSection(f: StoredFields['deadline'], title: string | null, briefId: string, url: string | null): string {
   return `<section class="field timeline" id="timeline" aria-labelledby="f-timeline"${urlAttr(url)} data-deadline="${esc(f.value ?? '')}" data-quote="${esc(f.quote ?? '')}" data-deadline-status="${f.status}" data-title="${esc(title ?? '')}" data-brief="${esc(briefId)}">
-<h2 class="label section-title" id="f-timeline">Preparation timeline</h2>
+<h2 class="label" id="f-timeline">Preparation timeline</h2>
 <div id="timeline-body"><p class="note">The timeline is worked out in your browser, so it needs JavaScript.</p></div>
 <p id="timeline-status" class="caption" role="status" aria-live="polite"></p>
 </section>`;
@@ -249,7 +231,7 @@ function timelineSection(f: StoredFields['deadline'], title: string | null, brie
 // Hidden until brief.js has wired the buttons, so no button is ever shown dead.
 function shareSection(title: string | null, f: StoredFields['deadline'], url: string | null): string {
   return `<section class="share" aria-labelledby="f-share"${urlAttr(url)} data-title="${esc(title ?? '')}" data-deadline="${esc(f.value ?? '')}" data-deadline-status="${f.status}" hidden>
-<h2 class="label section-title" id="f-share">Share this brief</h2>
+<h2 class="label" id="f-share">Share this brief</h2>
 <button type="button" class="btn alt" id="copy">Copy link</button>
 <a class="btn" id="whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
 <p id="copy-status" role="status" aria-live="polite"></p>
@@ -288,12 +270,15 @@ export function renderBrief(row: BriefRow, baseUrl: string | null = null): strin
   // Order: title, organisation, type, deadline (with its quote), "Can I apply?", application link with any fee warning,
   // document checklist, timeline, sharing, source evidence and the original, then the disclaimer. Older briefs have no
   // eligibility, fee or document data, so those parts are left out rather than shown empty.
-  const body = `${title === null ? '<h1 class="sr-only">Opportunity brief</h1>\n' : ''}<dl class="brief-head">
-${metaItem('title', fields)}
-${metaItem('organisation', fields)}
-${metaItem('type', fields)}
-</dl>
+  const body = `<h1 class="kicker">Opportunity brief</h1>
+<div class="summary">
+${fieldSection('title', fields, row.original_text)}
+<div class="pair">
+${fieldSection('organisation', fields, row.original_text)}
+${fieldSection('type', fields, row.original_text)}
+</div>
 ${fieldSection('deadline', fields, row.original_text, true)}
+</div>
 ${analysis ? checkPanel(analysis.rules, analysis.unstated) : NO_ELIGIBILITY}
 ${fieldSection('application_link', fields, row.original_text)}
 ${analysis ? feeSection(analysis.fees) : ''}
@@ -306,7 +291,6 @@ ${sourceEvidence(fields, analysis)}
 <pre>${esc(row.original_text)}</pre>
 </details>
 <p class="disclaimer">Made from user-pasted text. Not verified with the organiser.</p>
-<p class="caption">A found quote only shows that the words appear in the announcement. It does not prove they were read correctly, so read the quote yourself.</p>
 <p class="meta">Created ${esc(day(row.created_at))} (UTC)</p>
 ${analysis ? deleteSection(row.id) : ''}`;
   // The preview tags below are in the first HTML the server sends, so link previews work without any JavaScript.

@@ -8,33 +8,33 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main class="wrap wide">
-    <header>
+  <header class="site-head">
+    <div class="inner bar">
       <a class="brand" href="/">OpportunityKit</a>
-    </header>
-
-    <!-- Presentation wrapper only: on wide screens the headline and the paste box sit side by side. The order stays the same. -->
-    <div class="intro">
+      <nav class="nav" aria-label="Main">
+        <a class="nav-link" href="#how">How it works</a>
+        <a class="nav-link" href="#limits">What it won't do</a>
+        <a class="btn nav-cta" href="/app">Open workspace</a>
+      </nav>
+    </div>
+  </header>
+  <main>
     <section class="hero" aria-labelledby="headline">
-      <h1 id="headline">Paste once. Your whole group knows who can apply.</h1>
-      <p class="lede">Turn long opportunity announcements into clear, shareable briefs with source evidence.</p>
+      <div class="inner">
+        <h1 id="headline">Paste once. Your whole group knows who can apply.</h1>
+        <p class="lede">Turn long opportunity announcements into clear, shareable briefs with source evidence.</p>
+        <div class="hero-actions">
+          <a class="btn cta" href="/app">Open the workspace</a>
+          <a class="btn alt cta" href="#example">See an example</a>
+        </div>
+        <p class="hero-note">No sign-in. Briefs are public to anyone with the link.</p>
+      </div>
     </section>
 
-    <form id="form" class="paste" novalidate>
-      <label class="label" for="text">Opportunity announcement</label>
-      <textarea id="text" rows="9" autocomplete="off" placeholder="Paste the full announcement here" aria-describedby="counter note message"></textarea>
-      <p id="counter" class="counter">0 / 15,000</p>
-      <p id="note" class="note">Briefs are public to anyone with the link. Don't paste private information.</p>
-      <div class="actions">
-        <button type="submit" class="btn cta" id="submit">Create opportunity brief</button>
-        <button type="button" class="btn alt cta" id="example">Try an example</button>
-      </div>
-      <p id="message" class="message" role="status" aria-live="polite"></p>
-    </form>
-    </div>
-
     <!-- Static page content. It is not connected to anything: it creates no brief, calls no AI and saves nothing. -->
+    <div id="example"></div>
     <section class="demo" aria-labelledby="demo-title">
+<div class="inner">
       <p class="tag">Fictional example</p>
       <h2 id="demo-title">From a long announcement to clear facts</h2>
       <div class="demo-grid">
@@ -85,31 +85,40 @@
         </div>
       </div>
       <p class="demo-note">Made-up text, for illustration only. The highlighted sentences are the ones a real brief would quote back to you as evidence.</p>
+</div>
     </section>
-
-    <section class="band" aria-labelledby="how-title">
+    <section id="how" class="band" aria-labelledby="how-title">
+<div class="inner">
       <h2 id="how-title">How it works</h2>
       <ol class="steps">
         <li><strong>Paste</strong><span>Paste an announcement. It is turned into a clear brief with source evidence.</span></li>
         <li><strong>Share</strong><span>Send the link to your group, by WhatsApp or by copying it.</span></li>
         <li><strong>Check if you can apply</strong><span>Each person answers a few questions on their own device. Their answers are not sent or saved.</span></li>
       </ol>
+</div>
     </section>
-
-    <section class="band" aria-labelledby="limits-title">
+    <section id="limits" class="band" aria-labelledby="limits-title">
+<div class="inner">
       <h2 id="limits-title">What it won't do</h2>
       <ul class="limits">
         <li><strong>It doesn't guess missing details.</strong><span>If the announcement doesn't say, the brief says "Not stated".</span></li>
         <li><strong>A found quote doesn't prove the reading is right.</strong><span>"Quote found" only means the sentence appears in the announcement. Read it yourself.</span></li>
         <li><strong>Briefs are public and not verified with the organiser.</strong><span>Anyone with the link can read a brief. Check the original announcement before you act.</span></li>
       </ul>
+</div>
     </section>
-
-    <footer class="site-foot">
+    <section class="cta-band" aria-labelledby="cta-title">
+      <div class="inner">
+        <h2 id="cta-title">Have an announcement to share?</h2>
+        <a class="btn alt cta" href="/app">Open the workspace</a>
+      </div>
+    </section>
+  </main>
+  <footer class="site-foot">
+    <div class="inner">
       <p>Made from user-pasted text. Not verified with the organiser.</p>
       <p>Briefs are public to anyone with the link.</p>
-    </footer>
-  </main>
-  <script type="module" src="/home.js"></script>
+    </div>
+  </footer>
 </body>
 </html>

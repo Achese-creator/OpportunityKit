@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workspace · OpportunityKit</title>
+  <meta name="description" content="Paste an opportunity announcement and create a shareable brief.">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="inner bar">
+      <a class="brand" href="/">OpportunityKit</a>
+      <nav class="nav" aria-label="Main">
+        <a class="nav-link keep" href="/">Home</a>
+      </nav>
+    </div>
+  </header>
+  <main class="inner work">
+    <h1 id="workspace-title">Create an opportunity brief</h1>
+    <p class="lede">Paste the full announcement. You get a brief you can share with your group.</p>
+    <form id="form" class="paste" novalidate>
+      <label class="label" for="text">Opportunity announcement</label>
+      <textarea id="text" rows="9" autocomplete="off" placeholder="Paste the full announcement here" aria-describedby="counter note message"></textarea>
+      <p id="counter" class="counter">0 / 15,000</p>
+      <p id="note" class="note">Briefs are public to anyone with the link. Don't paste private information.</p>
+      <div class="actions">
+        <button type="submit" class="btn cta" id="submit">Create opportunity brief</button>
+        <button type="button" class="btn alt cta" id="example">Try an example</button>
+      </div>
+      <p id="message" class="message" role="status" aria-live="polite"></p>
+    </form>
+    <p class="caption">New here? <a href="/#example">See a fictional example</a> first.</p>
+  </main>
+  <footer class="site-foot">
+    <div class="inner">
+      <p>Made from user-pasted text. Not verified with the organiser.</p>
+      <p>Briefs are public to anyone with the link.</p>
+    </div>
+  </footer>
+  <script type="module" src="/home.js"></script>
+</body>
+</html>
