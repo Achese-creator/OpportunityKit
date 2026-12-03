@@ -1096,10 +1096,10 @@ describe('hardening', () => {
 
   test('the files the browser can load are exactly the allowed list, with no way to read other files', async () => {
     const { app } = makeApp();
-    const PAGES = ['index.html', 'workspace.html']; // pages are served at their routes ("/" and "/workspace"), never by file name
+    const PAGES = ['index.html', 'workspace.html', 'library.html']; // pages are served at their routes ("/", "/workspace" and "/library"), never by file name
     const served = readdirSync(PUBLIC).filter((f) => !PAGES.includes(f)).sort();
     for (const f of served) expect((await get(app, `/${f}`)).status, f).toBe(200);
-    for (const route of ['/', '/workspace']) expect((await get(app, route)).status, route).toBe(200);
+    for (const route of ['/', '/workspace', '/library']) expect((await get(app, route)).status, route).toBe(200);
     for (const f of PAGES) expect((await get(app, `/${f}`)).status, f).toBe(404);
     for (const path of ['/app.html', '/app.ts', '/index.ts', '/ai.ts', '/extract.ts', '/render.ts', '/package.json', '/data/app.db', '/README.md', '/../app.ts', '/%2e%2e/app.ts', '/tests/launch.test.ts', '/.santai/dev.log']) {
       const r = await get(app, path);

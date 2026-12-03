@@ -5,6 +5,8 @@
 import type { Database } from 'bun:sqlite';
 import { timingSafeEqual } from 'node:crypto';
 import { BRIEF_FORMAT_VERSION, PROMPT_VERSION, SYSTEM_PROMPT, buildUserMessage, checkLink, normalizeText, parseExtraction, verifyAnalysis, verifyFields } from './extract';
+import { MAX_BOARD_BODY_BYTES, MAX_KEY_BODY_BYTES, createBoards, type Failure } from './boards';
+import { renderBoard, renderBoardNotFound, renderBoardRemoved, renderNewBoard } from './boardpages';
 import { loadAnalysis, loadFields, renderBrief, renderLegacy, renderNotFound, renderRemoved, type BriefRow } from './render';
 
 export const MAX_CHARS = 15_000;
@@ -29,6 +31,10 @@ export type Deps = {
   now?: () => number;
   aiTimeoutMs?: number;
   lockTtlMs?: number;
+  /** New boards allowed per UTC day (default and maximum 100). Separate from dailyLimit, which is the AI quota. */
+  boardDailyLimit?: number;
+  /** Makes board ids. Only tests replace it, to force a collision. */
+  newBoardId?: () => string;
 };
 
 /** The public origin, normalised once: scheme and host only (lower case, no trailing slash). Anything else is a configuration error. */
@@ -114,7 +120,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const html = (body: string, status = 200) =>
   new Response(body, { status, headers: { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept' } });
 
-const STATIC_FILES = new Set(['/style.css', '/home.js', '/brief.js', '/share.js', '/eligibility.js', '/check.js', '/dates.js', '/timeline.js', '/calendar.js', '/checklist.js', '/deletekey.js', '/deletion.js', '/questions.js', '/card.js']);
+const STATIC_FILES = new Set(['/style.css', '/home.js', '/brief.js', '/share.js', '/eligibility.js', '/check.js', '/dates.js', '/timeline.js', '/calendar.js', '/checklist.js', '/deletekey.js', '/deletion.js', '/questions.js', '/card.js', '/boardkeys.js', '/boards.js', '/board.js', '/library.js', '/librarystore.js']);
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -320,6 +326,68 @@ export function createApp(deps: Deps) {
     return json({ removed: true });
   }
 
+  // ---- Boards (see boards.ts). No AI, no quota and no brief is touched by anything below.
+  const boards = createBoards({ db, now, baseUrl, dailyLimit: deps.boardDailyLimit, newId: deps.newBoardId });
+  const boardFailure = (f: Failure) => json(f.body, f.status, f.retryAfter ? { 'Retry-After': String(f.retryAfter) } : {});
+
+  /** A JSON object body, size-checked on the bytes received. Changes also need the configured Origin (CORS is not relied on) and a same-origin Sec-Fetch-Site. */
+  async function boardBody(req: Request, maxBytes: number, change: boolean): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; res: Response }> {
+    if (change) {
+      const refused = { ok: false as const, res: json({ error: 'Board changes only work from the board page on its official address.', code: 'origin' }, 403) };
+      if (baseUrl === null || req.headers.get('origin') !== baseUrl) return refused;
+      const site = req.headers.get('sec-fetch-site');
+      if (site !== null && site !== 'same-origin') return refused;
+    }
+    if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return { ok: false, res: json({ error: 'Request must be JSON.' }, 415) };
+    const read = await readJson(req, maxBytes);
+    if (!read.ok) return read;
+    if (read.body === null || typeof read.body !== 'object' || Array.isArray(read.body)) return { ok: false, res: json({ error: 'Request body must be a JSON object.' }, 400) };
+    return { ok: true, body: read.body };
+  }
+
+  async function createBoard(req: Request): Promise<Response> {
+    const read = await boardBody(req, MAX_BOARD_BODY_BYTES, false);
+    if (!read.ok) return read.res;
+    let made: ReturnType<typeof boards.create>;
+    try { made = boards.create({ title: read.body.title, description: read.body.description, briefs: read.body.briefs }); } catch (err) {
+      console.error('Board creation failed:', (err as Error).message); // the message only: never the request, so never a key
+      return json({ error: 'The board could not be created. Nothing was saved and today\'s limit was not used. You can try again.' }, 500);
+    }
+    if (!made.ok) return boardFailure(made);
+    // The edit key is in this response and nowhere else: never in a URL, a page, a log or an error.
+    return json({ id: made.id, url: `/b/${made.id}`, ...(baseUrl ? { public_url: `${baseUrl}/b/${made.id}` } : {}), key: made.key }, 201, { 'Cache-Control': 'no-store' });
+  }
+
+  async function changeBoard(req: Request, id: string, what: 'edit' | 'delete'): Promise<Response> {
+    const read = await boardBody(req, what === 'edit' ? MAX_BOARD_BODY_BYTES : MAX_KEY_BODY_BYTES, true);
+    if (!read.ok) return read.res;
+    try {
+      if (what === 'delete') {
+        const done = boards.removeBoard(id, read.body.key);
+        return done.ok ? json({ removed: true }) : boardFailure(done);
+      }
+      const done = boards.edit(id, { key: read.body.key, title: read.body.title, description: read.body.description, add: read.body.add, remove: read.body.remove });
+      return done.ok ? json({ updated: true, count: done.count }) : boardFailure(done);
+    } catch (err) {
+      console.error('Board change failed:', (err as Error).message);
+      return json({ error: 'The board could not be changed. Nothing was changed. You can try again.' }, 500);
+    }
+  }
+
+  function getBoard(id: string): Response {
+    const found = boards.load(id);
+    if (found.kind === 'removed') return html(renderBoardRemoved(), 410);
+    if (found.kind === 'missing') return html(renderBoardNotFound(), 404);
+    return html(renderBoard(found.board, found.rows, baseUrl, now()));
+  }
+
+  function newBoardPage(search: URLSearchParams): Response {
+    const brief = search.get('brief') ?? '';
+    // One brief picked with "Add to a board" fills the first line. Anything that is not a plain id is ignored; the page escapes it either way.
+    const prefill = ID_RE.test(brief) ? (baseUrl ? `${baseUrl}/r/${brief}` : brief) : '';
+    return html(renderNewBoard(prefill));
+  }
+
   async function status(): Promise<Response> {
     let model: string | null = null;
     if (deps.modelName) { try { model = await withTimeout(deps.modelName(), 2000, 'Model lookup'); } catch { /* unknown */ } }
@@ -338,14 +406,20 @@ export function createApp(deps: Deps) {
         if (req.method === 'POST' && pathname === '/api/briefs') return await createBrief(req);
         const del = req.method === 'POST' ? pathname.match(/^\/api\/briefs\/([^/]+)\/delete$/) : null;
         if (del) return await deleteBrief(req, del[1]);
+        if (req.method === 'POST' && pathname === '/api/boards') return await createBoard(req);
+        const boardChange = req.method === 'POST' ? pathname.match(/^\/api\/boards\/([^/]+)\/(edit|delete)$/) : null;
+        if (boardChange) return await changeBoard(req, boardChange[1], boardChange[2] as 'edit' | 'delete');
         if (req.method === 'GET') {
           if (pathname === '/') return staticFile('index.html');
           if (pathname === '/workspace') return staticFile('workspace.html');
+          if (pathname === '/library') return staticFile('library.html');
           // The workspace's earlier address keeps working: a permanent redirect, with the same security headers as every page.
           if (pathname === '/app') return new Response(null, { status: 308, headers: { ...SECURITY_HEADERS, Location: '/workspace', 'Cache-Control': 'no-cache' } });
           if (STATIC_FILES.has(pathname)) return staticFile(pathname.slice(1));
           if (pathname === '/api/status') return await status();
           if (pathname.startsWith('/r/')) return getRecord(req, pathname.slice(3));
+          if (pathname === '/boards/new') return newBoardPage(new URL(req.url).searchParams);
+          if (pathname.startsWith('/b/')) return getBoard(pathname.slice(3));
         }
         return json({ error: 'Not found.' }, 404);
       } catch (err) {

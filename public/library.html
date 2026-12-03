@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My library — OpportunityKit</title>
+  <meta name="description" content="Your saved opportunities and your progress on each, kept on this device only.">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="app">
+  <header class="site-head">
+    <div class="inner bar">
+      <a class="brand" href="/">OpportunityKit</a>
+      <nav class="nav" aria-label="Main navigation">
+        <a class="nav-link keep" href="/">Home</a>
+        <a class="nav-link keep" href="/workspace">Workspace</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="inner">
+    <h1 class="value big" id="library-title">My library</h1>
+    <p class="lede" id="library-intro">The opportunities you saved, and how far along you are with each. It is a personal organiser: nothing here is sent to the server.</p>
+    <p class="note" id="library-privacy">Your library stays on this device. Clearing your browser data removes it.</p>
+    <p id="library-warning" class="note" hidden></p>
+    <noscript><p class="note">My library needs JavaScript to show and keep your saved opportunities.</p></noscript>
+
+    <div id="library-page" hidden>
+      <p class="caption" id="library-count"></p>
+      <p class="value" id="library-empty" hidden>Your library keeps the opportunities you save on this device so you can track your progress; open a brief and choose “Save to my library”.</p>
+
+      <section id="library-upcoming" aria-labelledby="h-library-list" hidden>
+        <h2 class="label" id="h-library-list">Your opportunities</h2>
+        <ol class="board-list" id="library-list"></ol>
+      </section>
+
+      <section id="library-expired" aria-labelledby="h-library-expired" hidden>
+        <h2 class="label" id="h-library-expired">Expired</h2>
+        <p class="caption">The deadline on these has passed, by the date in this browser.</p>
+        <ol class="board-list" id="library-expired-list"></ol>
+      </section>
+
+      <section class="field" id="library-copy" aria-labelledby="h-library-copy" hidden>
+        <h2 class="label" id="h-library-copy">Copy my list</h2>
+        <p class="caption">Copies the titles, deadlines as stated, statuses and brief links as plain text.</p>
+        <button type="button" class="btn alt" id="library-copy-button">Copy my list</button>
+        <div id="library-copy-box" hidden>
+          <label class="label" for="library-copy-text">Your list, ready to select and copy</label>
+          <textarea id="library-copy-text" rows="10" readonly></textarea>
+        </div>
+      </section>
+    </div>
+
+    <p id="library-status" class="caption" role="status" aria-live="polite"></p>
+  </main>
+
+  <script type="module" src="/library.js"></script>
+</body>
+</html>

@@ -1,4 +1,5 @@
-// Real-browser layout check for the landing page, the workspace, a generated brief and the removed page, at a 360px phone and a 1440px desktop.
+// Real-browser layout check for the landing page, the workspace, a generated brief, the removed page, the board pages (create, board, removed) and the library page, at a 360px phone and a 1440px desktop.
+// It also presses the library's real controls (Save, Saved, status, Remove, Undo, Save all, Copy) with the keyboard and checks that the focus stays where it was.
 // It measures what the stylesheet tests can only read: horizontal overflow, text under 12px (including all-caps labels), body text under 16px
 // on the phone, touch targets under 44px, and text contrast against the colour actually behind it.
 //
@@ -19,6 +20,7 @@ const pub = join(root, 'public');
 
 const fixture = `
 import { renderBrief, renderRemoved } from ${JSON.stringify(join(root, 'render.ts'))};
+import { renderBoard, renderBoardRemoved, renderNewBoard } from ${JSON.stringify(join(root, 'boardpages.ts'))};
 const text = 'Lantern Hackathon (fictional)\\nOpen to current university students.\\nApplicants must be at least 18.\\nSubmit a CV and a project idea.\\nThere is a $10 application fee. Submit by 12 December 2026.\\nApply at https://example.org/lantern';
 const f = (value, quote, status) => ({ value, quote, status });
 const fields = { title: f('Lantern Hackathon (fictional)', 'Lantern Hackathon (fictional)', 'verified'), organisation: f(null, null, 'not_stated'), type: f('hackathon', 'Hackathon', 'unverified'),
@@ -28,14 +30,36 @@ const analysis = { rules: [rule({}), rule({ id: 'r2', requirement: 'Design exper
   documents: [{ name: 'CV', quote: 'Submit a CV and a project idea.', status: 'verified' }, { name: 'Passport photo', quote: 'not in the text', status: 'unverified' }],
   fees: { value: '$10 application fee', quote: 'There is a $10 application fee.', status: 'verified' }, unstated: { age: false, location_nationality: true, education: false, experience: false } };
 const row = { id: 'abc123', original_text: text, fields_json: JSON.stringify(fields), analysis_json: JSON.stringify(analysis), format_version: 2, created_at: '2026-12-01T10:00:00Z' };
-console.log(JSON.stringify({ brief: renderBrief(row, 'https://example.test'), removed: renderRemoved() }));`;
+// A board with every kind of row: dated, unverified, not stated, a verified fee, a very long unbroken title, and a removed brief.
+const live = (id, o) => ({ removed: false, briefId: id, position: 0, title: 'A brief', organisation: 'Lantern Trust', type: 'hackathon', deadline: '12 December 2026', deadlineStatus: 'verified', fee: false, documents: 2, day: 1, dateAttr: '2026-12-12', ...o });
+const rows = [live('r1', { position: 0, title: 'Lantern Hackathon (fictional)', fee: true }), live('r2', { position: 1, title: 'Early record from long ago', dateAttr: '2020-01-05', deadline: '5 January 2020' }),
+  live('r3', { position: 2, organisation: null, type: null, deadline: '9 December 2026', deadlineStatus: 'unverified', day: null, dateAttr: null }), live('r4', { position: 3, title: null, deadline: null, day: null, dateAttr: null }),
+  live('r5', { position: 4, title: 'W'.repeat(90), organisation: 'O'.repeat(70) }), { removed: true, briefId: 'r6', position: 5 }];
+const board = { id: 'board-1', title: 'Campus opportunities (fictional)', description: 'Collected for the robotics club. Check each brief before you apply.', created_at: 'x', updated_at: 'x' };
+console.log(JSON.stringify({ brief: renderBrief(row, 'https://example.test'), removed: renderRemoved(), board: renderBoard(board, rows, 'https://example.test', Date.UTC(2026, 11, 3)), boardNew: renderNewBoard('https://example.test/r/abc123'), boardGone: renderBoardRemoved() }));`;
 const generated = JSON.parse(execFileSync('bun', ['-e', fixture], { encoding: 'utf8' }));
-const pages = { landing: readFileSync(join(pub, 'index.html')), workspace: readFileSync(join(pub, 'workspace.html')), brief: generated.brief, removed: generated.removed };
+const libraryHtml = readFileSync(join(pub, 'library.html'));
+const pages = { landing: readFileSync(join(pub, 'index.html')), workspace: readFileSync(join(pub, 'workspace.html')), brief: generated.brief, 'brief-full': generated.brief, removed: generated.removed, board: generated.board, 'board-new': generated.boardNew, 'board-gone': generated.boardGone, 'library-empty': libraryHtml, library: libraryHtml };
+
+// Made-up saved opportunities for the library page: dated, far, text only with a long unbroken string, not stated, expired.
+const entry = (id, o) => ({ id, title: 'A saved opportunity', organisation: 'Lantern Trust', deadlineText: '1 January 2099', deadlineDate: '2099-01-01', deadlineStatus: 'verified', documents: 2, path: `/r/${id}`, status: 'saved', savedAt: 1790000000000, updatedAt: 1790000000000, ...o });
+const saved = [
+  entry('near-1', { title: 'Lantern Hackathon (fictional)', deadlineDate: '2098-06-01', deadlineText: '1 June 2098', savedAt: 1790000000001 }),
+  entry('far-1', { title: 'T'.repeat(120), organisation: 'O'.repeat(100), status: 'preparing', savedAt: 1790000000002 }),
+  entry('text-1', { title: 'Text only', deadlineDate: null, deadlineText: 'D'.repeat(150), deadlineStatus: 'unverified', documents: null, savedAt: 1790000000003 }),
+  entry('none-1', { title: null, organisation: null, deadlineDate: null, deadlineText: null, deadlineStatus: 'not_stated', documents: null, status: 'applied', savedAt: 1790000000004 }),
+  entry('old-1', { title: 'Expired one', deadlineDate: '2020-01-05', deadlineText: '5 January 2020', status: 'not_applying', savedAt: 1790000000005 }),
+];
 
 const browser = await chromium.launch({ executablePath: PW_CHROME, args: ['--no-sandbox'] });
 let failures = 0;
 for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440]) {
-  const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const page = await context.newPage();
+  // On the board page, pretend this device made the board (a made-up key), so the edit controls are measured too.
+  if (name === 'board') await page.addInitScript(() => localStorage.setItem('opportunitykit:boards', JSON.stringify({ 'board-1': { key: 'K'.repeat(43), title: 'x' } })));
+  if (name === 'library') await page.addInitScript(([list, ticks]) => { localStorage.setItem('opportunitykit:library', JSON.stringify(Object.fromEntries(list.map((e) => [e.id, e])))); localStorage.setItem('opportunitykit:checklist:near-1', ticks); }, [saved, '[0]']);
+  if (name === 'brief-full') await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('QuotaExceededError'); }; }); // full storage: the library falls back to memory and warns
   await page.route('http://page.test/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/page') return route.fulfill({ contentType: 'text/html', body });
@@ -43,11 +67,63 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
   });
   await page.goto('http://page.test/page', { waitUntil: 'networkidle' });
   // Open everything that starts collapsed or hidden, so it is measured too.
-  await page.evaluate(() => { document.querySelectorAll('details').forEach((d) => { d.open = true; }); document.getElementById('open-check')?.click(); document.getElementById('delete')?.removeAttribute('hidden'); document.getElementById('delete-confirm')?.removeAttribute('hidden'); });
+  await page.evaluate(() => { document.querySelectorAll('details').forEach((d) => { d.open = true; }); document.getElementById('open-check')?.click(); document.getElementById('delete')?.removeAttribute('hidden'); document.getElementById('delete-confirm')?.removeAttribute('hidden'); document.getElementById('board-delete-confirm')?.removeAttribute('hidden'); document.getElementById('board-notice')?.removeAttribute('hidden'); });
+  // Press the library's real controls with the keyboard, and check that the focus stays on the control that was used.
+  const problems = [];
+  const press = async (selector, times = 1) => {
+    await page.focus(selector);
+    for (let i = 0; i < times; i++) await page.keyboard.press('Enter');
+    const still = await page.evaluate((sel) => document.activeElement === document.querySelector(sel), selector);
+    if (!still) problems.push(`the focus moved away from ${selector}`);
+  };
+  const said = () => page.evaluate(() => document.getElementById('library-status')?.textContent ?? '');
+  if (name === 'brief') {
+    await press('#library-toggle');
+    if ((await page.getAttribute('#library-toggle', 'aria-pressed')) !== 'true' || (await page.textContent('#library-toggle')) !== 'Saved') problems.push('Save did not become Saved');
+    if (await page.isHidden('#library-link')) problems.push('the link to the library did not appear after saving');
+    await press('#library-toggle', 2);
+    if ((await page.getAttribute('#library-toggle', 'aria-pressed')) !== 'false') problems.push('Remove (two presses) did not unsave');
+    await press('#library-toggle'); // saved again, so the measured state is the saved one
+  }
+  if (name === 'brief-full') {
+    await press('#library-toggle');
+    if (await page.isHidden('#library-warning')) problems.push('the memory warning did not show when storage was full');
+    if (/^Saved to your library/.test(await said())) problems.push('it claimed a save while storage was full');
+  }
+  if (name === 'board') {
+    await press('#library-all-button');
+    if (!/^Saved 5\./.test(await said())) problems.push(`Save all said: ${await said()}`);
+    const kept = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('opportunitykit:library') ?? '{}')).length);
+    if (kept !== 5) problems.push(`Save all kept ${kept} entries, expected 5`);
+  }
+  if (name === 'library') {
+    // (the order below is the page's own: dated soonest first, then undated in the order saved, then the expired group)
+    const order = await page.evaluate(() => [...document.querySelectorAll('#library-list .board-title, #library-expired-list .board-title')].map((n) => n.textContent.slice(0, 12)));
+    if (order.join('|') !== ['Lantern Hack', 'TTTTTTTTTTTT', 'Text only', 'Title not st', 'Expired one'].join('|')) problems.push(`unexpected order: ${order.join(' | ')}`);
+    if (!(await page.textContent('body')).includes('1 of 2 documents ready')) problems.push('the documents-ready indicator is missing');
+    await page.focus('#status-near-1');
+    await page.selectOption('#status-near-1', 'applied'); // as a person picking a status from the list
+    if (!(await page.evaluate(() => document.activeElement.id === 'status-near-1'))) problems.push('the focus moved away from the status list');
+    if (!/Status of Lantern Hackathon \(fictional\) changed to /.test(await said())) problems.push(`status change was not announced: ${await said()}`);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('opportunitykit:library'))['near-1'].status);
+    if (stored === 'saved') problems.push('the status change was not stored');
+    const remove = '#library-list .board-row:first-child button';
+    await press(remove, 2);
+    if ((await page.textContent(remove)) !== 'Undo: save it again') problems.push('Remove did not leave an undo');
+    if (await page.evaluate(() => 'near-1' in JSON.parse(localStorage.getItem('opportunitykit:library')))) problems.push('Remove did not remove');
+    await press(remove);
+    if (!(await page.evaluate(() => 'near-1' in JSON.parse(localStorage.getItem('opportunitykit:library'))))) problems.push('Undo did not restore');
+    await page.focus('#library-copy-button'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /copied|shown below/.test(document.getElementById('library-status').textContent), null, { timeout: 3000 }).catch(() => problems.push('Copy gave no message'));
+    if (!(await page.evaluate(() => document.activeElement.id === 'library-copy-button'))) problems.push('the focus moved away from Copy');
+    const boxShown = await page.isVisible('#library-copy-text');
+    console.log(`  copy: ${boxShown ? 'clipboard unavailable here, fallback text shown' : 'copied'}`);
+  }
   // Draw the WhatsApp card (brief pages only) so its canvas is measured too.
   if (await page.$('#card-make')) await page.click('#card-make');
   // Set PW_SHOTS to a folder to keep a picture of the drawn card (for a person to look at).
   if (process.env.PW_SHOTS && await page.$('#card-canvas')) await (await page.$('#card-canvas')).screenshot({ path: join(process.env.PW_SHOTS, `card-${width}.png`) });
+  if (process.env.PW_SHOTS && (name.startsWith('board') || name.startsWith('library') || name === 'brief-full')) await page.screenshot({ path: join(process.env.PW_SHOTS, `${name}-${width}.png`), fullPage: true });
   const issues = await page.evaluate((width) => {
     const out = [];
     const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r, g, b, a }; };
@@ -71,7 +147,7 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
       if (size < 12) out.push(`text under 12px (${size}px): ${e.tagName}.${e.className} "${node.textContent.trim().slice(0, 30)}"`);
       if (cr < (large ? 3 : 4.5)) out.push(`low contrast ${cr.toFixed(2)}: ${e.tagName}.${e.className} "${node.textContent.trim().slice(0, 30)}"`);
     }
-    for (const e of document.querySelectorAll('a, button, summary, label.choice')) {
+    for (const e of document.querySelectorAll('a, button, summary, label.choice, input[type="text"], select')) {
       if (!shown(e)) continue;
       if (e.tagName === 'A' && e.closest('p, li') && !e.classList.contains('btn')) continue; // a link inside a sentence is exempt
       const h = e.getBoundingClientRect().height;
@@ -88,7 +164,7 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
       for (let i = 0; i < data.length; i += 4 * 97) if (data[i] < 200) ink++;
       if (ink < 200) out.push('card canvas is blank: the card was not drawn');
     }
-    for (const e of document.querySelectorAll('textarea, .btn.alt, .choice')) {
+    for (const e of document.querySelectorAll('textarea, input[type="text"], select, .btn.alt, .choice')) {
       if (!shown(e)) continue;
       const cs = getComputedStyle(e); const border = parse(cs.borderTopColor); const own = parse(cs.backgroundColor);
       const behind = ratio(border, backdrop(e.parentElement)); const inside = own && own.a > 0.5 ? ratio(border, own) : 21;
@@ -98,8 +174,10 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
     }
     return out;
   }, width);
+  issues.push(...problems);
   console.log(`${name} @ ${width}px: ${issues.length ? '' : 'ok'}`);
   for (const i of issues) { console.log(`  FAIL ${i}`); failures++; }
+  await context.close(); // many pages in one run: free each one's memory
 }
 await browser.close();
 process.exit(failures ? 1 : 0);

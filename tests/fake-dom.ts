@@ -30,8 +30,15 @@ export class El {
   get lastChild(): El | null { return this.children[this.children.length - 1] ?? null; }
 
   appendChild(node: El) { this.append(node); return node; }
-  append(...nodes: El[]) { for (const n of nodes) { n.parent = this; this.children.push(n); } }
-  replaceChildren(...nodes: El[]) { this.children = []; this.ownText = ''; this.append(...nodes); }
+  // Plain strings become text nodes, as in a real browser (append('text', element)).
+  append(...nodes: (El | string)[]) {
+    for (const item of nodes) {
+      const n = typeof item === 'string' ? Object.assign(new El('#text'), { ownText: item }) : item;
+      n.parent = this;
+      this.children.push(n);
+    }
+  }
+  replaceChildren(...nodes: (El | string)[]) { this.children = []; this.ownText = ''; this.append(...nodes); }
   setAttribute(k: string, v: string) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); if (k === 'hidden') this.hidden = true; }
   getAttribute(k: string): string | null { return this.attrs[k] ?? null; }
   get id(): string { return this.attrs.id ?? ''; }

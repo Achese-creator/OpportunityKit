@@ -36,7 +36,7 @@ export function shareTargets(data, loc) {
   return { url, message, href: whatsappHref(data.title, data.deadline, url, data.deadlineStatus), title: clean(data.title) || 'Opportunity brief' };
 }
 
-async function copy(doc, win, value) {
+export async function copy(doc, win, value) {
   try {
     await win.navigator.clipboard.writeText(value);
     return true;

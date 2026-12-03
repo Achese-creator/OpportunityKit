@@ -68,7 +68,7 @@ export function loadAnalysis(json: string): Analysis {
   return { rules, documents, fees, unstated };
 }
 
-export function page(title: string, description: string, body: string, script = '', canonicalUrl: string | null = null): string {
+export function page(title: string, description: string, body: string, script = '', canonicalUrl: string | null = null, ogTitle: string = title): string {
   // canonical and og:url exist only when a public address is configured, and then always with that address.
   const canonical = canonicalUrl ? `\n<link rel="canonical" href="${esc(canonicalUrl)}">\n<meta property="og:url" content="${esc(canonicalUrl)}">` : '';
   return `<!doctype html>
@@ -79,7 +79,7 @@ export function page(title: string, description: string, body: string, script = 
 <meta name="robots" content="noindex">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
-<meta property="og:title" content="${esc(title)}">
+<meta property="og:title" content="${esc(ogTitle)}">
 <meta property="og:description" content="${esc(description)}">${canonical}
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -282,6 +282,7 @@ function shareSection(title: string | null, f: StoredFields['deadline'], url: st
 <h2 class="label" id="f-share">Share this brief</h2>
 <button type="button" class="btn alt" id="copy">Copy link</button>
 <a class="btn" id="whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+<a class="btn alt" id="add-to-board" href="/boards/new?brief=${esc(card.briefId)}">Add to a board</a>
 <p id="copy-status" role="status" aria-live="polite"></p>
 <div class="card-tool" id="card-tool">
 <p class="caption">A picture with the title, deadline and address, made in your browser. Nothing is sent anywhere.</p>
@@ -345,9 +346,23 @@ function sourceEvidence(fields: StoredFields, analysis: Analysis | null): string
 </details>`;
 }
 
+// "Save to my library". Hidden until library.js has wired the button. It carries only the public brief data the library keeps
+// (escaped data attributes); the browser's own storage does the rest, and nothing is sent anywhere.
+function librarySection(fields: StoredFields, briefId: string, documents: number | null): string {
+  const d = fields.deadline;
+  return `<section class="field" id="library-save" aria-labelledby="f-library" data-brief="${esc(briefId)}" data-title="${esc(fields.title.value ?? '')}" data-organisation="${esc(fields.organisation.value ?? '')}" data-deadline="${esc(d.value ?? '')}" data-quote="${esc(d.quote ?? '')}" data-deadline-status="${d.value === null ? 'not_stated' : d.status}"${documents === null ? '' : ` data-documents="${documents}"`} hidden>
+<h2 class="label" id="f-library">My library</h2>
+<p class="caption">Keep this opportunity in a list on this device and track your progress. Nothing is sent to the server.</p>
+<button type="button" class="btn alt" id="library-toggle" aria-pressed="false">Save to my library</button>
+<a class="btn alt" id="library-link" href="/library" hidden>Open my library</a>
+<p id="library-warning" class="note" hidden></p>
+<p id="library-status" class="caption" role="status" aria-live="polite"></p>
+</section>`;
+}
+
 const day = (iso: string): string => (typeof iso === 'string' ? iso.slice(0, 10) : '');
 /** Shorten text for link previews without cutting a character in half. */
-const clip = (s: string, max: number): string => { const chars = Array.from(s.replace(/\s+/g, ' ').trim()); return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join(''); };
+export const clip = (s: string, max: number): string => { const chars = Array.from(s.replace(/\s+/g, ' ').trim()); return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join(''); };
 
 export function renderBrief(row: BriefRow, baseUrl: string | null = null): string {
   const publicUrl = baseUrl ? `${baseUrl}/r/${row.id}` : null;
@@ -377,6 +392,7 @@ ${analysis ? askSection(organiserQuestions(analysis, fields), title) : ''}
 ${analysis ? documentsSection(analysis, row.id) : ''}
 ${timelineSection(fields.deadline, title, row.id, publicUrl)}
 ${shareSection(title, fields.deadline, publicUrl, cardData(fields, analysis, row.id, publicUrl))}
+${librarySection(fields, row.id, analysis ? analysis.documents.length : null)}
 ${sourceEvidence(fields, analysis)}
 <details class="original">
 <summary>Full original announcement</summary>
