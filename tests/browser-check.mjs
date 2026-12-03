@@ -1,4 +1,6 @@
-// Real-browser layout check for the landing page, the workspace, a generated brief, the removed page, the board pages (create, board, removed) and the library page, at a 360px phone and a 1440px desktop.
+// Real-browser layout check for the landing page, the workspace (idle, creating with the skeleton, an error, the daily limit), a generated brief
+// (with each eligibility result), the removed and not-found pages, the board pages (create, board, removed, not found) and the library page
+// (empty and filled), at a 360px phone, a 768px tablet and a 1440px desktop.
 // It also presses the library's real controls (Save, Saved, status, Remove, Undo, Save all, Copy) with the keyboard and checks that the focus stays where it was.
 // It measures what the stylesheet tests can only read: horizontal overflow, text under 12px (including all-caps labels), body text under 16px
 // on the phone, touch targets under 44px, and text contrast against the colour actually behind it.
@@ -19,8 +21,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pub = join(root, 'public');
 
 const fixture = `
-import { renderBrief, renderRemoved } from ${JSON.stringify(join(root, 'render.ts'))};
-import { renderBoard, renderBoardRemoved, renderNewBoard } from ${JSON.stringify(join(root, 'boardpages.ts'))};
+import { renderBrief, renderNotFound, renderRemoved } from ${JSON.stringify(join(root, 'render.ts'))};
+import { renderBoard, renderBoardNotFound, renderBoardRemoved, renderNewBoard } from ${JSON.stringify(join(root, 'boardpages.ts'))};
 const text = 'Lantern Hackathon (fictional)\\nOpen to current university students.\\nApplicants must be at least 18.\\nSubmit a CV and a project idea.\\nThere is a $10 application fee. Submit by 12 December 2026.\\nApply at https://example.org/lantern';
 const f = (value, quote, status) => ({ value, quote, status });
 const fields = { title: f('Lantern Hackathon (fictional)', 'Lantern Hackathon (fictional)', 'verified'), organisation: f(null, null, 'not_stated'), type: f('hackathon', 'Hackathon', 'unverified'),
@@ -36,10 +38,21 @@ const rows = [live('r1', { position: 0, title: 'Lantern Hackathon (fictional)', 
   live('r3', { position: 2, organisation: null, type: null, deadline: '9 December 2026', deadlineStatus: 'unverified', day: null, dateAttr: null }), live('r4', { position: 3, title: null, deadline: null, day: null, dateAttr: null }),
   live('r5', { position: 4, title: 'W'.repeat(90), organisation: 'O'.repeat(70) }), { removed: true, briefId: 'r6', position: 5 }];
 const board = { id: 'board-1', title: 'Campus opportunities (fictional)', description: 'Collected for the robotics club. Check each brief before you apply.', created_at: 'x', updated_at: 'x' };
-console.log(JSON.stringify({ brief: renderBrief(row, 'https://example.test'), removed: renderRemoved(), board: renderBoard(board, rows, 'https://example.test', Date.UTC(2026, 11, 3)), boardNew: renderNewBoard('https://example.test/r/abc123'), boardGone: renderBoardRemoved() }));`;
+console.log(JSON.stringify({ brief: renderBrief(row, 'https://example.test'), removed: renderRemoved(), notFound: renderNotFound(), board: renderBoard(board, rows, 'https://example.test', Date.UTC(2026, 11, 3)), boardNew: renderNewBoard('https://example.test/r/abc123'), boardGone: renderBoardRemoved(), boardMissing: renderBoardNotFound() }));`;
 const generated = JSON.parse(execFileSync('bun', ['-e', fixture], { encoding: 'utf8' }));
 const libraryHtml = readFileSync(join(pub, 'library.html'));
-const pages = { landing: readFileSync(join(pub, 'index.html')), workspace: readFileSync(join(pub, 'workspace.html')), brief: generated.brief, 'brief-full': generated.brief, removed: generated.removed, board: generated.board, 'board-new': generated.boardNew, 'board-gone': generated.boardGone, 'library-empty': libraryHtml, library: libraryHtml };
+const workspaceHtml = readFileSync(join(pub, 'workspace.html'));
+const pages = {
+  landing: readFileSync(join(pub, 'index.html')), workspace: workspaceHtml, 'workspace-creating': workspaceHtml, 'workspace-error': workspaceHtml, 'workspace-limit': workspaceHtml,
+  brief: generated.brief, 'brief-meets': generated.brief, 'brief-confirm': generated.brief, 'brief-not-eligible': generated.brief, 'brief-full': generated.brief,
+  removed: generated.removed, 'not-found': generated.notFound, board: generated.board, 'board-new': generated.boardNew, 'board-gone': generated.boardGone, 'board-missing': generated.boardMissing,
+  'library-empty': libraryHtml, library: libraryHtml,
+};
+// The header link each page marks as current (null: none), and how.
+const navMark = { landing: ['/', 'page'], library: ['/library', 'page'], 'library-empty': ['/library', 'page'], 'board-new': ['/boards/new', 'page'], board: ['/boards/new', 'true'], 'board-gone': ['/boards/new', 'true'], 'board-missing': ['/boards/new', 'true'] };
+for (const n of Object.keys(pages)) if (n.startsWith('workspace')) navMark[n] = ['/workspace', 'page'];
+// What the made-up server says to "Create brief" on the workspace states. "creating" never answers, so the busy state stays on screen.
+const apiReply = { 'workspace-error': [502, { error: 'The AI service could not read this announcement. Please try again.' }], 'workspace-limit': [429, { error: 'Today\'s limit of new briefs has been reached. Try again tomorrow.' }] };
 
 // Made-up saved opportunities for the library page: dated, far, text only with a long unbroken string, not stated, expired.
 const entry = (id, o) => ({ id, title: 'A saved opportunity', organisation: 'Lantern Trust', deadlineText: '1 January 2099', deadlineDate: '2099-01-01', deadlineStatus: 'verified', documents: 2, path: `/r/${id}`, status: 'saved', savedAt: 1790000000000, updatedAt: 1790000000000, ...o });
@@ -53,8 +66,8 @@ const saved = [
 
 const browser = await chromium.launch({ executablePath: PW_CHROME, args: ['--no-sandbox'] });
 let failures = 0;
-for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440]) {
-  const context = await browser.newContext({ viewport: { width, height: 900 } });
+for (const [name, body] of Object.entries(pages)) for (const width of [360, 768, 1440]) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'no-preference' });
   const page = await context.newPage();
   // On the board page, pretend this device made the board (a made-up key), so the edit controls are measured too.
   if (name === 'board') await page.addInitScript(() => localStorage.setItem('opportunitykit:boards', JSON.stringify({ 'board-1': { key: 'K'.repeat(43), title: 'x' } })));
@@ -63,6 +76,7 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
   await page.route('http://page.test/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/page') return route.fulfill({ contentType: 'text/html', body });
+    if (path === '/api/briefs') return apiReply[name] ? route.fulfill({ status: apiReply[name][0], contentType: 'application/json', body: JSON.stringify(apiReply[name][1]) }) : undefined; // "creating": never answered
     try { return route.fulfill({ contentType: path.endsWith('.css') ? 'text/css' : 'text/javascript', body: readFileSync(join(pub, path.slice(1))) }); } catch { return route.fulfill({ status: 404, body: '' }); }
   });
   await page.goto('http://page.test/page', { waitUntil: 'networkidle' });
@@ -77,6 +91,51 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
     if (!still) problems.push(`the focus moved away from ${selector}`);
   };
   const said = () => page.evaluate(() => document.getElementById('library-status')?.textContent ?? '');
+  // The header: four links, the right one marked as current.
+  const nav = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Main navigation"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('aria-current')]));
+  if (nav.map((n) => n[0]).join(' ') !== '/ /workspace /boards/new /library') problems.push(`header links: ${JSON.stringify(nav)}`);
+  const marked = nav.filter((n) => n[1] !== null);
+  const want = navMark[name] ?? null;
+  if (JSON.stringify(marked) !== JSON.stringify(want ? [want] : [])) problems.push(`current link: ${JSON.stringify(marked)}, expected ${JSON.stringify(want)}`);
+  if (want) {
+    const style = await page.evaluate(() => { const a = document.querySelector('nav a[aria-current]'); const cs = getComputedStyle(a); return { line: cs.textDecorationLine, thick: parseFloat(cs.textDecorationThickness) }; });
+    if (!style.line.includes('underline') || !(style.thick >= 2)) problems.push(`the current link is not underlined: ${JSON.stringify(style)}`);
+  }
+  // Workspace states: type an announcement and press the real button. The server here is made up (see apiReply above).
+  if (name.startsWith('workspace-')) {
+    await page.fill('#text', 'Lantern Hackathon (fictional). Open to current university students. Submit by 12 December 2026.');
+    await page.click('#submit');
+    if (name === 'workspace-creating') {
+      await page.waitForFunction(() => document.getElementById('form').getAttribute('aria-busy') === 'true');
+      if ((await page.textContent('#message')) !== 'Reading the announcement. This can take up to a minute.') problems.push(`status text while creating: ${await page.textContent('#message')}`);
+      const sk = await page.evaluate(() => { const e = document.querySelector('.skeleton'); const r = e.getBoundingClientRect(); return { shown: r.height > 40, hidden: e.getAttribute('aria-hidden'), anim: getComputedStyle(e, '::after').animationName, below: r.top >= document.getElementById('message').getBoundingClientRect().bottom }; });
+      if (!sk.shown) problems.push('the skeleton is not shown while creating');
+      if (sk.hidden !== 'true') problems.push('the skeleton is not aria-hidden');
+      if (!sk.below) problems.push('the skeleton is not under the status message');
+      if (sk.anim !== 'skeleton-shimmer') problems.push(`the shimmer does not run when motion is welcome (${sk.anim})`);
+      // Same page with reduced motion asked for: the skeleton stays, still.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const still = await page.evaluate(() => { const e = document.querySelector('.skeleton'); return { shown: e.getBoundingClientRect().height > 40, anim: getComputedStyle(e, '::after').animationName, content: getComputedStyle(e, '::after').content }; });
+      if (!still.shown) problems.push('the skeleton disappears under reduced motion');
+      if (still.anim !== 'none' || still.content !== 'none') problems.push(`the skeleton still moves under reduced motion: ${JSON.stringify(still)}`);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+    } else {
+      await page.waitForFunction(() => document.getElementById('message').classList.contains('error'));
+      if (await page.evaluate(() => document.querySelector('.skeleton').getBoundingClientRect().height > 0)) problems.push('the skeleton stays after an error');
+      if (!(await page.textContent('#message')).includes(apiReply[name][1].error)) problems.push(`error text: ${await page.textContent('#message')}`);
+    }
+  }
+  // Eligibility results: answer the one required question the way each result needs.
+  const answerWith = { 'brief-meets': 'Yes', 'brief-confirm': 'Not sure', 'brief-not-eligible': 'No' }[name];
+  if (answerWith) {
+    await page.locator('.q').first().getByText(answerWith, { exact: true }).click();
+    const tick = await page.evaluate(() => { const c = document.querySelector('.q .choice:has(input:checked)'); return c ? getComputedStyle(c.querySelector('span'), '::after').content : null; });
+    if (tick === null || tick === 'none') problems.push('the chosen answer shows no tick');
+    await page.click('#see-result');
+    const label = await page.evaluate(() => document.querySelector('#result .result-label')?.className ?? '');
+    const expected = { 'brief-meets': 'meets', 'brief-confirm': 'need_to_confirm', 'brief-not-eligible': 'not_eligible' }[name];
+    if (!label.includes(expected)) problems.push(`result was "${label}", expected ${expected}`);
+  }
   if (name === 'brief') {
     await press('#library-toggle');
     if ((await page.getAttribute('#library-toggle', 'aria-pressed')) !== 'true' || (await page.textContent('#library-toggle')) !== 'Saved') problems.push('Save did not become Saved');
@@ -121,9 +180,14 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
   }
   // Draw the WhatsApp card (brief pages only) so its canvas is measured too.
   if (await page.$('#card-make')) await page.click('#card-make');
-  // Set PW_SHOTS to a folder to keep a picture of the drawn card (for a person to look at).
-  if (process.env.PW_SHOTS && await page.$('#card-canvas')) await (await page.$('#card-canvas')).screenshot({ path: join(process.env.PW_SHOTS, `card-${width}.png`) });
-  if (process.env.PW_SHOTS && (name.startsWith('board') || name.startsWith('library') || name === 'brief-full')) await page.screenshot({ path: join(process.env.PW_SHOTS, `${name}-${width}.png`), fullPage: true });
+  // Set PW_SHOTS to a folder to keep a picture of every page at every width, and of the drawn card (for a person to look at).
+  if (process.env.PW_SHOTS && name === 'brief' && await page.$('#card-canvas')) await (await page.$('#card-canvas')).screenshot({ path: join(process.env.PW_SHOTS, `card-${width}.png`) });
+  if (process.env.PW_SHOTS) {
+    // The eligibility pages are pictured from the result down; the rest from the top. Animations are paused for a still picture.
+    if (answerWith) await page.evaluate(() => document.getElementById('result').scrollIntoView());
+    const shot = answerWith ? { clip: await page.evaluate(() => { const r = document.getElementById('check-panel').getBoundingClientRect(); return { x: 0, y: r.top + scrollY, width: innerWidth, height: Math.min(r.height, 2400) }; }), fullPage: true } : { fullPage: true };
+    await page.screenshot({ path: join(process.env.PW_SHOTS, `${name}-${width}.jpg`), type: 'jpeg', quality: 72, animations: 'disabled', ...shot });
+  }
   const issues = await page.evaluate((width) => {
     const out = [];
     const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r, g, b, a }; };

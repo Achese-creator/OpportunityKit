@@ -584,7 +584,8 @@ describe('input validation', () => {
   test('the home page carries the required copy and the same 15,000 limit on the client', () => {
     const landing = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
     const workspace = readFileSync(join(PUBLIC, 'workspace.html'), 'utf8'); // the paste form now lives here
-    for (const s of ['OpportunityKit', 'Paste once. Your whole group knows who can apply.', 'Turn long opportunity announcements into clear, shareable briefs. Give everyone a better understanding of the requirements before they apply.']) {
+    // Prompt 10: the first screen has one supporting sentence (the second, "Give everyone a better understanding…", was removed).
+    for (const s of ['OpportunityKit', 'Paste once. Your whole group knows who can apply.', 'Turn long opportunity announcements into clear, shareable briefs.']) {
       expect(landing).toContain(s);
     }
     for (const s of ['OpportunityKit', 'Create opportunity brief', 'Briefs are public to anyone with the link. Do not paste private or confidential information.', '0 / 15,000']) {

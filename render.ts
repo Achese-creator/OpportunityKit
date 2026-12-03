@@ -68,7 +68,15 @@ export function loadAnalysis(json: string): Analysis {
   return { rules, documents, fees, unstated };
 }
 
-export function page(title: string, description: string, body: string, script = '', canonicalUrl: string | null = null, ogTitle: string = title): string {
+// The one header navigation, the same on every page (the static pages repeat this markup). `active` marks the page itself
+// (aria-current="page") or the part of the site a page belongs to (aria-current="true"); a brief belongs to none of them.
+export type NavKey = 'home' | 'workspace' | 'boards' | 'library';
+export type NavActive = { key: NavKey; current: 'page' | 'true' } | null;
+const NAV: [NavKey, string, string][] = [['home', '/', 'Home'], ['workspace', '/workspace', 'Create a brief'], ['boards', '/boards/new', 'Boards'], ['library', '/library', 'My library']];
+export const siteNav = (active: NavActive): string =>
+  NAV.map(([key, href, text]) => `<a class="nav-link" href="${href}"${active?.key === key ? ` aria-current="${active.current}"` : ''}>${text}</a>`).join('\n');
+
+export function page(title: string, description: string, body: string, script = '', canonicalUrl: string | null = null, ogTitle: string = title, active: NavActive = null): string {
   // canonical and og:url exist only when a public address is configured, and then always with that address.
   const canonical = canonicalUrl ? `\n<link rel="canonical" href="${esc(canonicalUrl)}">\n<meta property="og:url" content="${esc(canonicalUrl)}">` : '';
   return `<!doctype html>
@@ -85,10 +93,10 @@ export function page(title: string, description: string, body: string, script = 
 </head>
 <body>
 <header class="site-head">
-<div class="inner narrow bar">
+<div class="inner bar">
 <a class="brand" href="/">OpportunityKit</a>
 <nav class="nav" aria-label="Main navigation">
-<a class="btn nav-cta" href="/workspace">Create a brief</a>
+${siteNav(active)}
 </nav>
 </div>
 </header>

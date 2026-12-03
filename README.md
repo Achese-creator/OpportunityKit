@@ -6,20 +6,44 @@ Opportunity announcements are long, and a group of people often needs to answer 
 
 ## How it works: Paste, Share, Check eligibility
 
-1. **Paste** an announcement (up to 15,000 characters). An AI reads it once and produces a brief: title, organisation, type, deadline, application link, eligibility requirements, documents and any fee.
-2. **Share** the brief's link, by WhatsApp or by copying it. Anyone with the link can open it.
-3. **Check eligibility.** Each person answers a few yes/no questions on their own device. The result is worked out in the browser. Answers are never sent to the server and never stored.
+1. **Paste** an announcement (up to 15,000 characters) on `/workspace`. While it is read, the page says "Reading the announcement. This can take up to a minute."
+2. **Brief and Share.** An AI reads the text once and the server saves a brief: title, organisation, type, deadline, application link, eligibility requirements, documents and any fee. The brief opens at its own link, which can be shared by WhatsApp or by copying it. Anyone with the link can open it.
+3. **Evidence.** Every extracted item comes with a quotation, and the server checks that the quotation appears in the pasted text (see "Source quotes" below). The full original announcement is on the brief too.
+4. **Check eligibility.** Each person answers a few Yes / No / Not sure questions on their own device and gets one of three results: meets the stated requirements, need to confirm, or not eligible. The result is worked out in the browser and labelled "Based on AI-read requirements. Check the original announcement." Answers are never sent to the server and never stored.
 
 A brief also has a document checklist (ticks stay on the device), a suggested preparation timeline and an "Add to calendar" file. The timeline and calendar appear only when the deadline is one exact, unambiguous date that is also in its quote.
 
+## Check before you apply (signals)
+
+A brief lists warning signs found in the announcement's own wording: a payment requested to apply, sensitive details requested (such as bank or login details), pressure to act quickly, a promise that applying will succeed, contact only through a chat app or a personal e-mail, a shortened or unusual application link, and no organiser named. They are found by fixed wording rules in the code, not by the AI, and at most six are shown. Each one quotes the sentence it was found in, except "No organiser named", which is explained instead. The page says plainly that these are signals, not proof that anything is wrong, and that some real opportunities have them.
+
+## Ask the organiser
+
+For each thing the announcement does not state (age, location, education, experience, deadline, fee, documents, organiser, where to apply), the brief suggests one question for the organiser. "Copy questions" copies them as one short message; if copying is not possible, the text is shown ready to select. Nothing is sent anywhere. Briefs made before eligibility data existed have no questions.
+
+## WhatsApp card
+
+"Make a card for WhatsApp" draws a 1080 × 1350 picture of the brief in the browser: title, organisation, deadline (marked "Unverified" when its quote was not found, or "Deadline passed"), who can apply, and the brief's link. It can be downloaded or, where the browser supports it, shared. The picture is drawn from the brief's public data only; it is not sent to the server or stored.
+
 ## Pages
 
-- `/`: the public landing page. It explains the product and shows a static, fictional example. It runs no script, calls no AI and creates nothing.
+- `/`: the public landing page. It explains the product. It runs no script, calls no AI and creates nothing.
 - `/workspace`: where announcements are pasted and briefs are created. (`/app`, its earlier address, redirects here permanently.)
 - `/r/:id`: a public brief. Existing links keep working.
 - `/boards/new`: make a board, a single page that collects 1 to 20 existing briefs so one link can be shared instead of many. It also lists the boards made on this device.
 - `/b/:id`: a public board. Readable without JavaScript.
 - `/library`: your personal library of saved opportunities. It is a static page; everything on it comes from this device's browser storage.
+
+Every page has the same header with four links (Home, Create a brief, Boards, My library); the link for the current page is underlined.
+
+## Design
+
+- One stylesheet, `public/style.css`. Every colour, type size, space, radius and shadow is a token defined once in `:root`; rules use the tokens.
+- Colour has one meaning everywhere: success for verified evidence and "meets", warning for "Unverified", "Need to confirm" and fees, danger for "Not eligible", deletion and errors, info for notes about how the product works. The pale highlight is only for verified quotes.
+- The page is flat paper; one raised white level marks the main sheet of a page (the brief summary, the paste form, a board's list). Quoted announcement text is always serif.
+- System fonts only. Body text is at least 16px; nothing is under 12px.
+- While a brief is being made, an outline of the brief (aria-hidden) shows under the status message. It shimmers only when reduced motion is not requested.
+- `tests/browser-check.mjs` measures every page at 360px, 768px and 1440px in a real browser (run by hand; see the top of the file). With `PW_SHOTS` set it saves a picture of each page.
 
 ## Boards
 
@@ -46,7 +70,7 @@ A person can save opportunities and track their own progress (Saved, Preparing d
 
 For every item it extracts, the AI must give a quotation from the announcement. The server then checks that the quotation really appears in the pasted text:
 
-- **Quote found**: the text appears in the announcement. This does not prove the AI understood it correctly.
+- **Quote found**: the text appears in the announcement. This does not prove the AI understood it correctly, and the server does not check that the extracted value matches the quotation.
 - **Unverified**: the quote was missing or does not appear in the announcement. The item is shown with a warning.
 - **Not stated**: the announcement does not say. Nothing is guessed to fill the gap.
 
@@ -57,7 +81,23 @@ All pasted and AI-written text is shown as plain text. Only links that appear in
 - Briefs are public to anyone with the link. Do not paste private information.
 - The pasted text is stored on the server so that the brief can be opened. Pasting the same text again opens the existing brief.
 - Eligibility answers stay in the page and are never sent or saved.
-- The browser keeps four kinds of thing in `localStorage` on the device, each under its own key: which checklist items are ticked (per brief); on the device that created a brief, its delete key; on the device that created a board, its edit key and title; and the personal library (the saved briefs described above, as a snapshot of public brief data and a status). None of them is sent to the server.
+
+**Stored on the server** (one SQLite database), and nothing else:
+
+- For each brief: its id, the pasted text, a SHA-256 hash of the normalised text (to find repeats), the extracted fields and eligibility data, the character count, the AI model's name, the prompt version and the creation time. In a separate table, the SHA-256 hash of its delete key.
+- For a deleted brief: its id and when it was removed.
+- For each board: its id, title, description, the SHA-256 hash of its edit key, when it was created and last changed, and the ids of the briefs on it with their order and when each was added. For a deleted board: its id and when it was removed.
+- Two daily counters (new-brief attempts and new boards, per UTC day), and a short-lived lock while one announcement is being read.
+- Older briefs and early records, kept as they were.
+
+There are no accounts or cookies, and the server stores no IP addresses, eligibility answers, ticks, library entries, cards or plain keys. The app writes no request log. Server error messages go to the server log; when an AI reply cannot be read, that message can include a fragment of the reply. The hosting platform's own logs are outside the app.
+
+**Stored on the device** (`localStorage`, each under its own key; none of it is sent to the server):
+
+- which checklist items are ticked (per brief);
+- on the device that created a brief, its delete key;
+- on the device that created a board, its edit key and title;
+- the personal library (the saved briefs described above, as a snapshot of public brief data and a status).
 - **Deleting a brief.** The device that created a brief can delete it. The server keeps only a hash of the delete key. Deleting removes the brief, the pasted text, the extracted data and the key hash. Only the brief's ID and the time it was removed remain, so the old link says "This brief was removed." Briefs created before this feature existed have no delete option. A delete key lives only on the creating device: if browser storage is blocked or cleared, that brief can no longer be deleted from the app.
 
 ## Limitations
@@ -65,7 +105,8 @@ All pasted and AI-written text is shown as plain text. Only links that appear in
 - The AI can misread or omit requirements, so always check the original announcement.
 - A found quotation does not prove the reading is right.
 - Briefs are public and have not been verified with the organiser.
-- The number of new briefs per day is limited. The count is per UTC day and failed attempts count; reusing an existing brief does not. Deleting a brief does not give allowance back.
+- At most 50 new briefs can be made per UTC day, shared by everyone using the app. Failed attempts count; reusing an existing brief does not. Deleting a brief does not give allowance back. Boards have their own limit of 100 a day.
+- Signals come from fixed wording rules. They can miss a warning sign that is worded differently, and they can flag a genuine opportunity.
 - There are no accounts. The delete key, board keys, ticks and library are tied to one browser on one device, and clearing browser data removes them.
 - The timeline reads only a few clear date formats and is skipped when the deadline is vague, a range, or missing a year.
 
@@ -79,20 +120,31 @@ bun run start      # serves on PORT (default 3000)
 bun test           # runs the tests with a stubbed AI and a temporary database
 ```
 
+Every automated test builds its own app with a stubbed AI and a temporary database; none calls the real AI or opens `./data/app.db`. Two real-browser checks are run by hand (they need a Chromium and playwright-core; see the top of each file):
+
+- `tests/browser-check.mjs`: measures every page at 360px, 768px and 1440px.
+- `tests/e2e-flows.mjs`: runs the end-to-end flows (create, read, eligibility, checklist, copy, card, library, boards, deleting) at 360px and 1440px against a local instance (`tests/e2e-server.ts`) with a stubbed AI and a temporary database.
+
 Configuration:
 
-- `PORT`: port to listen on.
-- `DATABASE_URL`: path of the SQLite file (default `./data/app.db`).
+- `PORT`: port to listen on (default 3000).
+- `DATABASE_URL`: path of the SQLite file (default `./data/app.db`). The app creates the file if it is missing.
 - `DAILY_AI_LIMIT`: can lower the daily limit of new briefs. It cannot raise it above the built-in maximum of 50; a higher value stops the app from starting.
-- The public address of the app is set in `index.ts` (`PUBLIC_BASE_URL`). It is used for canonical and share links and for checking where delete requests come from. It is never read from request headers.
-- AI calls go through Santai's AI service. The app contains no API keys.
+- `SANTAI_AI_BASE_URL` and `SANTAI_AI_TOKEN`: Santai's AI service, through which AI calls go. Provided by the platform.
+- `ANTHROPIC_API_KEY`: used only if the app is switched to the author's own key.
+- The public address of the app is set in `index.ts` (`PUBLIC_BASE_URL`). It is used for canonical and share links and for checking where delete and board requests come from. It is never read from request headers.
+- The app contains no API keys.
 
 ## Files
 
 - `index.ts`: live entry point (real database, real AI).
+- `ai.ts`: the AI client (Santai's AI service, or the author's own key).
 - `app.ts`: server logic, built by `createApp(deps)` so tests can pass a stubbed AI.
 - `extract.ts`: the AI prompt, parsing and quote checking.
+- `signals.ts`: the "Check before you apply" signals and the "Ask the organiser" questions.
 - `render.ts`: server-rendered brief pages.
 - `boards.ts` and `boardpages.ts`: board storage, validation and limits, and the board pages.
 - `public/`: the landing page (`index.html`), the workspace (`workspace.html`, `library.html`), browser scripts and the stylesheet.
 - `tests/`: tests, which never call the real AI.
+- `screenshots/prompt-10/`: pictures of every page from the browser check, for review. Not served by the app.
+- `screenshots/prompt-11/`: pictures of the key pages from the end-to-end flows, for review. Not served by the app.

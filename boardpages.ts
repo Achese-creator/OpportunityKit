@@ -4,6 +4,9 @@ import { clip, esc, page } from './render';
 import { MAX_BOARD_ITEMS, MAX_DESCRIPTION_CHARS, MAX_TITLE_CHARS, MIN_TITLE_CHARS, type Board, type BoardRow } from './boards';
 import { formatDate } from './public/dates.js';
 
+// Board pages belong to the "Boards" part of the site; only the create page is that link's own page.
+const BOARDS_SECTION = { key: 'boards', current: 'true' } as const;
+
 export const BOARD_CAVEAT = 'Boards are public. Each brief is made from user-pasted text and is not verified with the organiser.';
 const DAY_MS = 86400000;
 
@@ -109,7 +112,7 @@ ${librarySaveAll()}
 <p id="board-delete-status" class="caption" role="status" aria-live="polite"></p>
 </section>`;
   // The preview tags are in the first HTML the server sends. canonical and og:url use the configured address only.
-  return page(`${clip(board.title, 160)} · OpportunityKit`, description, body, '<script type="module" src="/board.js"></script>', url, clip(board.title, 160));
+  return page(`${clip(board.title, 160)} · OpportunityKit`, description, body, '<script type="module" src="/board.js"></script>', url, clip(board.title, 160), BOARDS_SECTION);
 }
 
 /** The "Create a board" page. `prefill` is one line for the links box (a brief picked with "Add to a board"). */
@@ -132,13 +135,13 @@ export function renderNewBoard(prefill: string): string {
 <ul class="board-mine" id="my-boards-list"></ul>
 <p class="note" id="my-boards-empty">No boards were made on this device yet.</p>
 </section>`;
-  return page('Create a board · OpportunityKit', 'Collect existing briefs on one shareable board.', body, '<script type="module" src="/boards.js"></script>');
+  return page('Create a board · OpportunityKit', 'Collect existing briefs on one shareable board.', body, '<script type="module" src="/boards.js"></script>', null, undefined, { key: 'boards', current: 'page' });
 }
 
 export function renderBoardRemoved(): string {
-  return page('Board removed · OpportunityKit', 'This board was removed.', '<section class="state"><h1>Board removed</h1><p class="value">This board was removed.</p><p class="caption">This link no longer opens a board. The briefs that were on it still work.</p><a class="btn" href="/boards/new">Create a board</a></section>');
+  return page('Board removed · OpportunityKit', 'This board was removed.', '<section class="state"><h1>Board removed</h1><p class="value">This board was removed.</p><p class="caption">This link no longer opens a board. The briefs that were on it still work.</p><a class="btn" href="/boards/new">Create a board</a></section>', '', null, undefined, BOARDS_SECTION);
 }
 
 export function renderBoardNotFound(): string {
-  return page('Board not found · OpportunityKit', 'Board not found.', '<section class="state"><h1>Board not found</h1><p class="value">This link does not match a board. Check that the whole link was copied.</p><a class="btn" href="/boards/new">Create a board</a></section>');
+  return page('Board not found · OpportunityKit', 'Board not found.', '<section class="state"><h1>Board not found</h1><p class="value">This link does not match a board. Check that the whole link was copied.</p><a class="btn" href="/boards/new">Create a board</a></section>', '', null, undefined, BOARDS_SECTION);
 }

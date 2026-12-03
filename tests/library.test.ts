@@ -14,6 +14,7 @@ import {
 import { MEMORY_WARNING, mountLibrary, mountSaveAll, mountSaveButton, saveAllMessage, snapshotFromBrief, snapshotFromRow } from '../public/library.js';
 import { storageKey } from '../public/checklist.js';
 import { El, loadPage, parseHtml } from './fake-dom';
+import { resolveTokens } from './css-tokens';
 
 const ROOT = join(import.meta.dir, '..');
 const PUBLIC = join(ROOT, 'public');
@@ -961,11 +962,15 @@ describe('9. privacy and safety', () => {
   });
 
   test('the workspace links to the library, and CSS rules for it use tokens only', () => {
-    expect(readFileSync(join(PUBLIC, 'workspace.html'), 'utf8')).toMatch(/<a class="nav-link keep" href="\/library">My library<\/a>/);
+    // Prompt 10: one header navigation on every page; the library link is a plain nav link (the "keep" marker is gone).
+    expect(readFileSync(join(PUBLIC, 'workspace.html'), 'utf8')).toMatch(/<a class="nav-link" href="\/library">My library<\/a>/);
     const css = readFileSync(join(PUBLIC, 'style.css'), 'utf8');
     const block = css.slice(css.indexOf('/* ---- My library'));
     expect(block.length).toBeGreaterThan(500);
     expect(block).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
-    for (const m of block.matchAll(/font-size:\s*(\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(16);
+    // Sizes are tokens now (var(--text-…)), so they are read as their values; every size in the block must be one of them.
+    const sizes = [...resolveTokens(css).slice(resolveTokens(css).indexOf('/* ---- My library')).matchAll(/font-size:\s*([^;]+);/g)].map((m) => m[1].trim());
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const v of sizes) { expect(v, v).toMatch(/^\d+px$/); expect(parseFloat(v)).toBeGreaterThanOrEqual(16); }
   });
 });

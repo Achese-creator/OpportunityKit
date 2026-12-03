@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { createApp } from '../app';
 import { esc, renderNotFound, renderRemoved } from '../render';
 import { loadPage, parseHtml, type El } from './fake-dom';
+import { resolveTokens } from './css-tokens';
 
 const PUBLIC = join(import.meta.dir, '..', 'public');
 const dirs: string[] = [];
@@ -127,14 +128,13 @@ function highlightViolations(css: string): string[] {
   for (const r of rules.filter((r) => /\.doubt|\.badge\.warn|\.warn-note/.test(r.selector))) if (/#e7f5b4|#d5f36a|#b8dc42|var\(--lime/i.test(r.body)) out.push(`${r.selector} uses the highlight or a lime colour`);
   return out;
 }
-/** The narrowest phone the layout promises to fit is 360px, with 16px margins. A fixed width wider than that is allowed only for the clipped hero ring. */
+/** The narrowest phone the layout promises to fit is 360px, with 16px margins. No fixed width may be wider than that (prompt 10
+ *  removed the decorative hero ring, which used to be the one clipped exception). */
 const PHONE_CONTENT = 360 - 32;
 function fixedWidthViolations(css: string): string[] {
   const rules = parseRules(css);
   const out: string[] = [];
-  const clipped = rules.some((r) => r.selector === '.hero' && decls(r.body, 'overflow').includes('hidden'));
   for (const r of rules) {
-    if (r.selector === '.hero::after' && clipped) continue;
     for (const prop of ['width', 'min-width', 'flex-basis']) for (const v of decls(r.body, prop)) {
       const px = v.match(/^([\d.]+)px$/);
       if (px && parseFloat(px[1]) > PHONE_CONTENT) out.push(`${r.selector}: ${prop} ${v} is wider than a 360px phone's ${PHONE_CONTENT}px of content`);
@@ -145,6 +145,27 @@ function fixedWidthViolations(css: string): string[] {
       if (/^(\s*[\d.]+px\s*)+$/.test(v)) { const total = [...v.matchAll(/([\d.]+)px/g)].reduce((n, m) => n + parseFloat(m[1]), 0); if (total > PHONE_CONTENT) out.push(`${r.selector}: fixed columns add up to ${total}px, wider than a 360px phone`); }
     }
   }
+  return out;
+}
+
+/** The inside of every "@media <query> { ... }" block, with where it starts and ends in the text. */
+function mediaBlocks(code: string, query: RegExp): { start: number; end: number; inner: string }[] {
+  const out: { start: number; end: number; inner: string }[] = [];
+  for (const m of code.matchAll(/@media[^{]*\{/g)) {
+    if (!query.test(m[0])) continue;
+    let depth = 1, j = m.index! + m[0].length;
+    while (j < code.length && depth > 0) { if (code[j] === '{') depth++; else if (code[j] === '}') depth--; j++; }
+    out.push({ start: m.index!, end: j, inner: code.slice(m.index! + m[0].length, j - 1) });
+  }
+  return out;
+}
+/** Animation is allowed only inside @media (prefers-reduced-motion: no-preference). Anything else that animates is reported. */
+function motionViolations(code: string): string[] {
+  let rest = code;
+  for (const b of mediaBlocks(code, /prefers-reduced-motion:\s*no-preference/).reverse()) rest = rest.slice(0, b.start) + rest.slice(b.end);
+  const out: string[] = [];
+  if (/@keyframes/.test(rest)) out.push('@keyframes outside the no-preference block');
+  for (const m of rest.matchAll(/(?<![-\w])animation(-name)?\s*:\s*([^;}]+)/g)) if (!/^none$/i.test(m[2].trim())) out.push(`animation outside the no-preference block: ${m[0]}`);
   return out;
 }
 
@@ -406,7 +427,8 @@ describe('Can I apply? (the real script on the stand-in page)', () => {
 // ---- Stylesheet (source text: it proves what the file says, not how a browser draws it)
 
 describe('stylesheet', () => {
-  const css = readFileSync(join(PUBLIC, 'style.css'), 'utf8');
+  // Prompt 10: sizes and colours are tokens (var(--name)), so the checks read each token's declared value.
+  const css = resolveTokens(readFileSync(join(PUBLIC, 'style.css'), 'utf8'));
   const code = css.replace(/\/\*[\s\S]*?\*\//g, ''); // without comments
   const vars = Object.fromEntries([...css.matchAll(/--([\w-]+):\s*#([0-9a-f]{3}|[0-9a-f]{6})\s*;/gi)].map((m) => [m[1], '#' + (m[2].length === 3 ? [...m[2]].map((c) => c + c).join('') : m[2]).toLowerCase()]));
   const lum = (hex: string) => {
@@ -476,11 +498,19 @@ describe('stylesheet', () => {
     }
   });
 
-  test('there are no keyframe animations, and every transition is switched off when the person asks for reduced motion', () => {
-    expect(code.match(/@keyframes/g)).toBeNull();
-    expect(code.match(/\banimation\s*:/g)).toBeNull();
+  // Prompt 10 replaced "no keyframe animations at all" (the skeleton shimmer is one). Still strict: an animation may exist only
+  // inside the prefers-reduced-motion: no-preference block, so there is none when reduced motion is asked for, and the reduce
+  // block still switches every transition and animation off.
+  test('animation exists only inside the no-preference block, none under reduced motion, and every transition is switched off on request', () => {
+    expect(motionViolations(code)).toEqual([]);
     expect(code).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\{[^}]*transition-duration:\s*\.01ms\s*!important/);
     expect(code).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\{[^}]*animation-duration:\s*\.01ms\s*!important/);
+    // The check itself must be able to fail: an animation or keyframes outside the block, or one inside the reduce block.
+    expect(motionViolations(code + '\n.x { animation: spin 1s infinite; }')).not.toEqual([]);
+    expect(motionViolations(code + '\n.x { animation-name: spin; }')).not.toEqual([]);
+    expect(motionViolations(code + '\n@keyframes spin { to { opacity: 0; } }')).not.toEqual([]);
+    expect(motionViolations(code + '\n@media (prefers-reduced-motion: reduce) { .x { animation: spin 1s; } }')).not.toEqual([]);
+    expect(motionViolations(code + '\n@media (min-width: 1px) { @keyframes spin { to { opacity: 0; } } }')).not.toEqual([]);
   });
 
   test('buttons are at least 44px tall', () => {
@@ -580,8 +610,11 @@ describe('website pages', () => {
     const html = read('index.html');
     const root = parseHtml(html);
     const buttons = root.querySelectorAll('a').filter((a) => /\bbtn\b/.test(a.className));
-    expect(buttons.map((a) => a.textContent).sort()).toEqual(['Create a brief', 'Create a brief', 'Create an opportunity brief']);
+    // Prompt 10: the header's "Create a brief" is one of the four navigation links, not a button; it must still go to "/workspace".
+    expect(buttons.map((a) => a.textContent).sort()).toEqual(['Create a brief', 'Create an opportunity brief']);
     for (const a of buttons) expect(a.href, a.textContent).toBe('/workspace');
+    const navCreate = root.querySelectorAll('a.nav-link').filter((a) => a.textContent === 'Create a brief');
+    expect(navCreate.map((a) => a.href)).toEqual(['/workspace']);
     expect(hrefs(html)).toContain('/workspace');
     for (const page of ['index.html', 'workspace.html']) expect(read(page), page).not.toContain('href="/app"');
     expect(readFileSync(join(import.meta.dir, '..', 'render.ts'), 'utf8')).not.toContain('href="/app"');
@@ -591,7 +624,7 @@ describe('website pages', () => {
     const html = read('index.html');
     for (const s of [
       'Paste once. Your whole group knows who can apply.',
-      'Turn long opportunity announcements into clear, shareable briefs. Give everyone a better understanding of the requirements before they apply.',
+      'Turn long opportunity announcements into clear, shareable briefs.', // prompt 10: the first screen has one sentence
       'No account required. Create a brief and share its link with your group.',
       'How it works', 'Why OpportunityKit', 'Privacy and limitations',
       'Quote found', 'Not stated',
@@ -674,7 +707,7 @@ describe('website pages', () => {
 });
 
 describe('website stylesheet', () => {
-  const css = readFileSync(join(PUBLIC, 'style.css'), 'utf8');
+  const css = resolveTokens(readFileSync(join(PUBLIC, 'style.css'), 'utf8')); // token values, as in 'stylesheet' above
   const code = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const vars = Object.fromEntries([...css.matchAll(/--([\w-]+):\s*#([0-9a-f]{3}|[0-9a-f]{6})\s*;/gi)].map((m) => [m[1], '#' + (m[2].length === 3 ? [...m[2]].map((c) => c + c).join('') : m[2]).toLowerCase()]));
   const lum = (hex: string) => {
@@ -692,7 +725,9 @@ describe('website stylesheet', () => {
     // The check itself must be able to fail on each way an unverified quote could end up looking verified.
     expect(highlightViolations(css.replace(/(\.evidence \.doubt mark\s*\{[^}]*background:\s*)transparent/, `$1${HIGHLIGHT}`))).not.toEqual([]);
     expect(highlightViolations(css.replace(/\.evidence \.doubt mark\s*\{[^}]*\}/, ''))).not.toEqual([]);
-    expect(highlightViolations(css.replace(/(\.evidence \.doubt\s*\{[^}]*background:\s*)var\(--amber-soft\)/, '$1var(--lime)'))).not.toEqual([]);
+    expect(highlightViolations(css.replace(/(\.evidence \.doubt\s*\{[^}]*background:\s*)#fff4df/, '$1var(--lime)'))).not.toEqual([]);
+    // Prompt 10: the unverified background is a token now, so pointing the token itself at the highlight must be caught too.
+    expect(highlightViolations(resolveTokens(readFileSync(join(PUBLIC, 'style.css'), 'utf8').replace(/--warning-bg:[^;]*;/, `--warning-bg: ${HIGHLIGHT};`)))).not.toEqual([]);
     expect(highlightViolations(css + '\n.badge.warn { background: #d5f36a; }')).not.toEqual([]);
   });
 
@@ -727,14 +762,14 @@ describe('website stylesheet', () => {
   });
 
   test('links and buttons in the header are at least 44px tall on wide screens', () => {
-    for (const sel of ['\\.site-head \\.bar', '\\.site-head \\.nav-link', '\\.site-head \\.nav-cta']) {
+    for (const sel of ['\\.site-head \\.bar', '\\.site-head \\.nav-link']) { // prompt 10: every header link is a .nav-link (no .nav-cta)
       expect(css, sel).toMatch(new RegExp(`${sel}\\s*\\{[^}]*min-height:\\s*(4[4-9]|[5-9]\\d)px`));
     }
   });
 
   test('header links are at least 44px tall on phones too', () => {
     const phone = code.slice(code.indexOf('@media (max-width: 760px) {\n  .site-head'));
-    for (const sel of ['\\.site-head \\.nav-link', '\\.site-head \\.nav-cta']) {
+    for (const sel of ['\\.site-head \\.nav-link']) { // prompt 10: every header link is a .nav-link (no .nav-cta)
       expect(phone, sel).toMatch(new RegExp(`${sel}\\s*\\{[^}]*min-height:\\s*(4[4-9]|[5-9]\\d)px`));
     }
   });
@@ -747,7 +782,7 @@ describe('website stylesheet', () => {
     expect([...new Set(widths)]).toEqual(['760', '520']);
   });
 
-  test('no fixed width is wider than a 360px phone, except the decorative hero ring, which the hero clips', () => {
+  test('no fixed width is wider than a 360px phone, with no exceptions', () => {
     // Original: expect(code).not.toMatch(/\bwidth:\s*\d{3,}px|min-width:\s*\d{3,}px/) (no fixed width of 100px or more at all).
     // A fixed width is fine when it fits (the 240px submit button); what is not fine is one that cannot fit and so scrolls the page.
     // This reads the stylesheet only. The page at 360px is measured for real by tests/browser-check.mjs, which needs a browser.
@@ -756,7 +791,7 @@ describe('website stylesheet', () => {
     expect(fixedWidthViolations(css + '\n.paste textarea { width: 340px; }')).not.toEqual([]);
     expect(fixedWidthViolations(css + '\n.grid { grid-template-columns: 200px 200px; }')).not.toEqual([]); // each column fits, but together they do not
     expect(fixedWidthViolations(css + '\n.grid { grid-template-columns: 100px 100px; }')).toEqual([]);
-    expect(fixedWidthViolations(css.replace(/(\.hero\s*\{[^}]*)overflow:\s*hidden/, '$1overflow: visible'))).not.toEqual([]); // an unclipped ring would scroll the page
+    expect(fixedWidthViolations(css + '\n.hero::after { width: 480px; }')).not.toEqual([]); // the old ring's width is no longer excused
   });
 
   test('a skip link, if the stylesheet styles one, is off-screen until it has focus', () => {

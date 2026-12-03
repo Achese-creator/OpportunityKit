@@ -12,8 +12,10 @@
     <div class="inner bar">
       <a class="brand" href="/">OpportunityKit</a>
       <nav class="nav" aria-label="Main navigation">
-        <a class="nav-link keep" href="/">Home</a>
-        <a class="nav-link keep" href="/library">My library</a>
+        <a class="nav-link" href="/">Home</a>
+        <a class="nav-link" href="/workspace" aria-current="page">Create a brief</a>
+        <a class="nav-link" href="/boards/new">Boards</a>
+        <a class="nav-link" href="/library">My library</a>
       </nav>
     </div>
   </header>
@@ -27,11 +29,27 @@
         <label class="label" for="text">Opportunity announcement</label>
         <textarea id="text" rows="10" autocomplete="off" placeholder="Paste the full announcement here" aria-describedby="counter note message"></textarea>
         <p id="counter" class="counter">0 / 15,000</p>
-        <p id="message" class="message" role="status" aria-live="polite"></p>
         <p id="note" class="note">Briefs are public to anyone with the link. Do not paste private or confidential information.</p>
         <div class="actions">
           <button type="submit" class="btn cta" id="submit">Create opportunity brief</button>
           <a class="btn alt" href="/boards/new">Create a board</a>
+        </div>
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+        <!-- Shown by the stylesheet only while the form is busy. A picture of the brief to come, so it is hidden from screen readers:
+             the status message above is what gets announced. -->
+        <div class="skeleton" aria-hidden="true">
+          <div class="skeleton-sheet">
+            <span class="skeleton-bar skeleton-title"></span>
+            <div class="skeleton-meta">
+              <span class="skeleton-bar skeleton-line"></span>
+              <span class="skeleton-bar skeleton-line"></span>
+            </div>
+            <span class="skeleton-bar skeleton-short"></span>
+            <span class="skeleton-bar skeleton-quote"></span>
+          </div>
+          <span class="skeleton-bar skeleton-button"></span>
+          <span class="skeleton-bar skeleton-line"></span>
+          <span class="skeleton-bar skeleton-short"></span>
         </div>
       </form>
     </div>

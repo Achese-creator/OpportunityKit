@@ -12,6 +12,7 @@ import { markPassed, mountBoardEdit, mountBoardShare, mountNotice, boardMessage 
 import { mountNewBoard } from '../public/boards.js';
 import { BOARDS_KEY, listBoards, loadBoardKey, removeBoard, saveBoard } from '../public/boardkeys.js';
 import { loadPage, parseHtml } from './fake-dom';
+import { resolveTokens } from './css-tokens';
 
 const ROOT = join(import.meta.dir, '..');
 const PUBLIC = join(ROOT, 'public');
@@ -1040,7 +1041,10 @@ describe('7. safety: nothing else changes', () => {
     const block = css.slice(css.indexOf('/* ---- Opportunity boards.'));
     expect(block.length).toBeGreaterThan(500);
     expect(block).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
-    for (const m of block.matchAll(/font-size:\s*(\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(16);
+    // Prompt 10: sizes are tokens (var(--text-…)), so they are read as their values; every size in the block must be one of them.
+    const sizes = [...resolveTokens(css).slice(resolveTokens(css).indexOf('/* ---- Opportunity boards.')).matchAll(/font-size:\s*([^;]+);/g)].map((m) => m[1].trim());
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const v of sizes) { expect(v, v).toMatch(/^\d+px$/); expect(parseFloat(v)).toBeGreaterThanOrEqual(16); }
     expect(css.indexOf('/* ---- Opportunity boards.')).toBeGreaterThan(css.indexOf('"Ask the organiser"'));
   });
 
