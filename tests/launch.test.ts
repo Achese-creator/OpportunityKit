@@ -27,7 +27,7 @@ const PROD_DB = join(ROOT, 'data', 'app.db');
 const prodBefore = existsSync(PROD_DB) ? { size: statSync(PROD_DB).size, mtime: statSync(PROD_DB).mtimeMs } : null;
 
 const BASE = 'https://opps.example';
-const CONFIGURED = 'https://puritan-ellipse-computer-carrot.artifacts.sant.ai';
+const CONFIGURED = 'https://popcorn-vertical-anointer-vitalize.artifacts.sant.ai';
 
 const dirs: string[] = [];
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'opportunitykit-launch-')); dirs.push(d); return d; };

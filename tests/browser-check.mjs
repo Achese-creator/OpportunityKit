@@ -1,0 +1,90 @@
+// Real-browser layout check for the landing page, the workspace, a generated brief and the removed page, at a 360px phone and a 1440px desktop.
+// It measures what the stylesheet tests can only read: horizontal overflow, text under 12px (including all-caps labels), body text under 16px
+// on the phone, touch targets under 44px, and text contrast against the colour actually behind it.
+//
+// It is NOT part of `bun test` (it needs a browser, and the project has no browser dependency). Run it by hand:
+//   PW_CORE=/path/to/node_modules/playwright-core PW_CHROME=/path/to/chrome-headless-shell node tests/browser-check.mjs
+// It reads files only: pages are served to the browser from memory, nothing is started, no database is opened and no AI is called.
+// The brief is built from a made-up announcement and stored reply, so there is no real data in it. Exit code 1 means a check failed.
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const { PW_CORE, PW_CHROME } = process.env;
+if (!PW_CORE || !PW_CHROME) { console.error('Set PW_CORE (the playwright-core folder) and PW_CHROME (a Chromium executable). See the top of this file.'); process.exit(2); }
+const { chromium } = await import(pathToFileURL(join(PW_CORE, 'index.mjs')).href);
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const pub = join(root, 'public');
+
+const fixture = `
+import { renderBrief, renderRemoved } from ${JSON.stringify(join(root, 'render.ts'))};
+const text = 'Lantern Hackathon (fictional)\\nOpen to current university students.\\nApplicants must be at least 18.\\nSubmit a CV and a project idea.\\nThere is a $10 application fee. Submit by 12 December 2026.\\nApply at https://example.org/lantern';
+const f = (value, quote, status) => ({ value, quote, status });
+const fields = { title: f('Lantern Hackathon (fictional)', 'Lantern Hackathon (fictional)', 'verified'), organisation: f(null, null, 'not_stated'), type: f('hackathon', 'Hackathon', 'unverified'),
+  deadline: f('12 December 2026', 'Submit by 12 December 2026.', 'verified'), application_link: f('https://example.org/lantern', 'Apply at https://example.org/lantern', 'verified') };
+const rule = (o) => ({ id: 'r1', requirement: 'University student', question: 'Are you a current university student?', quote: 'Open to current university students.', mandatory: true, ambiguous: false, passing_answer: 'yes', any_group: null, status: 'verified', ...o });
+const analysis = { rules: [rule({}), rule({ id: 'r2', requirement: 'Design experience', question: 'Do you have design experience?', quote: 'not in the text', mandatory: false, ambiguous: true, status: 'unverified' })],
+  documents: [{ name: 'CV', quote: 'Submit a CV and a project idea.', status: 'verified' }, { name: 'Passport photo', quote: 'not in the text', status: 'unverified' }],
+  fees: { value: '$10 application fee', quote: 'There is a $10 application fee.', status: 'verified' }, unstated: { age: false, location_nationality: true, education: false, experience: false } };
+const row = { id: 'abc123', original_text: text, fields_json: JSON.stringify(fields), analysis_json: JSON.stringify(analysis), format_version: 2, created_at: '2026-12-01T10:00:00Z' };
+console.log(JSON.stringify({ brief: renderBrief(row, 'https://example.test'), removed: renderRemoved() }));`;
+const generated = JSON.parse(execFileSync('bun', ['-e', fixture], { encoding: 'utf8' }));
+const pages = { landing: readFileSync(join(pub, 'index.html')), workspace: readFileSync(join(pub, 'workspace.html')), brief: generated.brief, removed: generated.removed };
+
+const browser = await chromium.launch({ executablePath: PW_CHROME, args: ['--no-sandbox'] });
+let failures = 0;
+for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440]) {
+  const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+  await page.route('http://page.test/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/page') return route.fulfill({ contentType: 'text/html', body });
+    try { return route.fulfill({ contentType: path.endsWith('.css') ? 'text/css' : 'text/javascript', body: readFileSync(join(pub, path.slice(1))) }); } catch { return route.fulfill({ status: 404, body: '' }); }
+  });
+  await page.goto('http://page.test/page', { waitUntil: 'networkidle' });
+  // Open everything that starts collapsed or hidden, so it is measured too.
+  await page.evaluate(() => { document.querySelectorAll('details').forEach((d) => { d.open = true; }); document.getElementById('open-check')?.click(); document.getElementById('delete')?.removeAttribute('hidden'); document.getElementById('delete-confirm')?.removeAttribute('hidden'); });
+  const issues = await page.evaluate((width) => {
+    const out = [];
+    const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r, g, b, a }; };
+    const lum = ({ r, g, b }) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const backdrop = (e) => { for (let n = e; n; n = n.parentElement) { const c = parse(getComputedStyle(n).backgroundColor); if (c && c.a > 0.5) return c; } return { r: 255, g: 255, b: 255 }; };
+    const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.closest('[hidden]') && getComputedStyle(e).visibility !== 'hidden'; };
+    const de = document.documentElement;
+    if (de.scrollWidth > de.clientWidth) out.push(`horizontal overflow: the page is ${de.scrollWidth}px wide in a ${de.clientWidth}px window`);
+    if (width <= 520 && parseFloat(getComputedStyle(document.body).fontSize) < 16) out.push('body text is under 16px on the phone');
+    const seen = new Set();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode; const e = node.parentElement;
+      if (!node.textContent.trim() || !shown(e) || e.closest('.sr-only')) continue;
+      const cs = getComputedStyle(e); const size = parseFloat(cs.fontSize);
+      const large = size >= 24 || (size >= 18.66 && parseInt(cs.fontWeight) >= 700);
+      const cr = ratio(parse(cs.color), backdrop(e));
+      const key = `${e.tagName}.${e.className}|${size}|${cr.toFixed(1)}`;
+      if (seen.has(key)) continue; seen.add(key);
+      if (size < 12) out.push(`text under 12px (${size}px): ${e.tagName}.${e.className} "${node.textContent.trim().slice(0, 30)}"`);
+      if (cr < (large ? 3 : 4.5)) out.push(`low contrast ${cr.toFixed(2)}: ${e.tagName}.${e.className} "${node.textContent.trim().slice(0, 30)}"`);
+    }
+    for (const e of document.querySelectorAll('a, button, summary, label.choice')) {
+      if (!shown(e)) continue;
+      if (e.tagName === 'A' && e.closest('p, li') && !e.classList.contains('btn')) continue; // a link inside a sentence is exempt
+      const h = e.getBoundingClientRect().height;
+      if (h < 43.5) out.push(`touch target ${h.toFixed(1)}px tall: ${e.tagName}.${e.className} "${(e.textContent || '').trim().slice(0, 24)}"`);
+    }
+    for (const e of document.querySelectorAll('textarea, .btn.alt, .choice')) {
+      if (!shown(e)) continue;
+      const cs = getComputedStyle(e); const border = parse(cs.borderTopColor); const own = parse(cs.backgroundColor);
+      const behind = ratio(border, backdrop(e.parentElement)); const inside = own && own.a > 0.5 ? ratio(border, own) : 21;
+      // A filled button (lime on the dark share panel) is identified by its fill, not its border.
+      const fillVsBehind = own && own.a > 0.5 ? ratio(own, backdrop(e.parentElement)) : 0;
+      if (Math.max(behind, fillVsBehind) < 3 || inside < 3 && fillVsBehind < 3) out.push(`control boundary under 3:1: ${e.tagName}.${e.className}`);
+    }
+    return out;
+  }, width);
+  console.log(`${name} @ ${width}px: ${issues.length ? '' : 'ok'}`);
+  for (const i of issues) { console.log(`  FAIL ${i}`); failures++; }
+}
+await browser.close();
+process.exit(failures ? 1 : 0);

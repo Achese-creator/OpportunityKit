@@ -7,7 +7,7 @@ import { MAX_BODY_BYTES, MAX_DAILY_LIMIT, createApp } from './app';
 
 // The public address of this app. It is the only source for canonical/og:url tags, copied and WhatsApp links, calendar
 // links and the origin a delete request must come from. It is never read from request headers. createApp normalises it.
-const PUBLIC_BASE_URL = 'https://puritan-ellipse-computer-carrot.artifacts.sant.ai';
+const PUBLIC_BASE_URL = 'https://popcorn-vertical-anointer-vitalize.artifacts.sant.ai';
 
 // DAILY_AI_LIMIT can lower the cap (e.g. 3 for testing). It can never raise it above MAX_DAILY_LIMIT (50): createApp refuses to start.
 const DAILY_LIMIT = Number(process.env.DAILY_AI_LIMIT ?? MAX_DAILY_LIMIT);

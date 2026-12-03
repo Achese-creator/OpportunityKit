@@ -584,10 +584,10 @@ describe('input validation', () => {
   test('the home page carries the required copy and the same 15,000 limit on the client', () => {
     const landing = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
     const workspace = readFileSync(join(PUBLIC, 'workspace.html'), 'utf8'); // the paste form now lives here
-    for (const s of ['OpportunityKit', 'Paste once. Your whole group knows who can apply.', 'Turn long opportunity announcements into clear, shareable briefs with source evidence.', 'Turn opportunity announcements into clear, shareable briefs. Help everyone understand the requirements before applying.']) {
+    for (const s of ['OpportunityKit', 'Paste once. Your whole group knows who can apply.', 'Turn long opportunity announcements into clear, shareable briefs. Give everyone a better understanding of the requirements before they apply.']) {
       expect(landing).toContain(s);
     }
-    for (const s of ['OpportunityKit', 'Create opportunity brief', "Briefs are public to anyone with the link. Don't paste private information.", '0 / 15,000']) {
+    for (const s of ['OpportunityKit', 'Create opportunity brief', 'Briefs are public to anyone with the link. Do not paste private or confidential information.', '0 / 15,000']) {
       expect(workspace).toContain(s);
     }
     expect(readFileSync(join(PUBLIC, 'home.js'), 'utf8')).toContain('const MAX = 15000');

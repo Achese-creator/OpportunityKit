@@ -81,6 +81,7 @@ export function page(title: string, description: string, body: string, script = 
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">${canonical}
 <link rel="stylesheet" href="/style.css">
+</head>
 <body>
 <header class="site-head">
 <div class="inner narrow bar">

@@ -952,43 +952,40 @@ describe('home page', () => {
   }
   const jsonRes = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-  test('the page explains the three steps, in order: Paste, Share, Check if you can apply', async () => {
-    // The explanation belongs to the landing page ("/"), not the workspace.
+  test('the page explains the three steps, in order: Paste, Share, Check', async () => {
+    // The explanation belongs to the landing page ("/"), not the workspace. The redesign shortened the third label to "Check".
     const { app } = makeApp();
     const page = loadPage(await (await get(app, '/')).text());
     const steps = page.$('.steps').querySelectorAll('li').map((li) => li.querySelector('strong')!.textContent);
-    expect(steps).toEqual(['Paste', 'Share', 'Check if you can apply']);
+    expect(steps).toEqual(['Paste', 'Share', 'Check']);
   });
 
-  test('"Try an example" fills the box with the fictional text and does not submit anything', async () => {
-    const { page, requests, text } = await openHome();
+  // The "Try an example" button was removed on purpose in the redesign. These three tests used to cover it; they now guard what
+  // is still true without it: the box starts empty, nothing fills it or sends anything, and pasted text is never replaced.
+  test('the workspace starts with an empty box, has no example button, and sends nothing until the person submits', async () => {
+    const { page, requests, text, html } = await openHome();
+    expect(html).not.toContain('id="example"');
     expect(text.value).toBe('');
-    page.click('example');
-    expect(text.value).toBe(EXAMPLE);
-    expect(text.value.startsWith('Lantern Hackathon (fictional)')).toBe(true);
-    expect(page.byId('counter').textContent).toBe(`${EXAMPLE.length} / 15,000`);
+    expect(page.byId('counter').textContent).toBe('0 / 15,000');
     expect(requests.length).toBe(0); // nothing was sent
     expect(page.byId('submit').disabled).toBe(false);
   });
 
-  test('the example does not overwrite pasted text unless the person agrees', async () => {
-    const keep = await openHome({ confirm: () => false });
-    keep.text.value = 'My own pasted announcement';
-    keep.page.click('example');
-    expect(keep.text.value).toBe('My own pasted announcement');
-    undo!(); undo = null;
-    const replace = await openHome({ confirm: () => true });
-    replace.text.value = 'My own pasted announcement';
-    replace.page.click('example');
-    expect(replace.text.value).toBe(EXAMPLE);
+  test('pasted text is never replaced by the page script, and the person is never asked to confirm a replacement', async () => {
+    let asked = 0;
+    const { page, text } = await openHome({ confirm: () => { asked++; return true; } });
+    text.value = 'My own pasted announcement';
+    text.dispatch('input', {});
+    expect(text.value).toBe('My own pasted announcement');
+    expect(page.byId('counter').textContent).toBe('26 / 15,000');
+    expect(asked).toBe(0);
   });
 
   test('while creating: the button is disabled and the message says it can take up to a minute', async () => {
     const { page, requests, submit, text, msg } = await openHome();
-    page.click('example');
+    text.value = EXAMPLE; // the redesigned workspace has no "Try an example" button, so the text is typed in
     const done = submit();
     expect(page.byId('submit').disabled).toBe(true);
-    expect(page.byId('example').disabled).toBe(true);
     expect(page.byId('submit').textContent).toBe('Creating brief…');
     expect(msg().textContent).toBe('Reading the announcement. This can take up to a minute.');
     expect(requests.length).toBe(1);
@@ -999,8 +996,8 @@ describe('home page', () => {
   });
 
   test('success opens the brief; a duplicate says it already existed', async () => {
-    const { page, requests, assigned, submit, msg } = await openHome();
-    page.click('example');
+    const { page, requests, assigned, submit, msg, text } = await openHome();
+    text.value = EXAMPLE; // typed in: the redesigned workspace has no "Try an example" button
     let done = submit();
     requests[0].resolve(jsonRes({ id: 'abc', url: '/r/abc', duplicate: false }, 201));
     await done;
@@ -1064,9 +1061,11 @@ describe('home page', () => {
     expect(app.usedToday()).toBe(1);
   });
 
-  test('the script on the home page matches the example in the stub (the exact fictional text)', () => {
+  test('the script on the home page carries no example text and no example handler (the example was removed on purpose)', () => {
     const src = readFileSync(join(PUBLIC, 'home.js'), 'utf8');
-    expect(src).toContain(EXAMPLE);
+    expect(src).not.toContain(EXAMPLE);
+    expect(src).not.toContain('Lantern');
+    expect(src).not.toMatch(/getElementById\(['"]example['"]\)/);
   });
 });
 
