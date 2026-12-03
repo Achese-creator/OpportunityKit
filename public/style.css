@@ -1853,3 +1853,136 @@ body:has(> .site-foot) {
 body:has(> .site-foot) > main {
   flex: 1 0 auto;
 }
+
+/* ---- "Check before you apply", "Ask the organiser" and the WhatsApp card. New rules only: existing rules are not changed. ---- */
+.signals,
+.organiser {
+  display: grid;
+  gap: 14px;
+}
+
+.signal-list,
+.organiser-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.signal {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+}
+
+.signal-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.signal-check {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.signal-source {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.signal-quote {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 4px solid var(--amber);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* The explanation is not a quotation, so it looks different from one: no quote bar, italic, dashed edge. */
+.signal-note {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.organiser-list {
+  display: block;
+  padding-left: 24px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  list-style: decimal;
+}
+
+.organiser-list li {
+  padding-left: 4px;
+  margin-bottom: 8px;
+}
+
+.copy-text {
+  width: 100%;
+  min-height: 160px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.card-tool {
+  flex-basis: 100%;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-top: 6px;
+}
+
+.card-out {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.card-out[hidden] {
+  display: none;
+}
+
+.card-canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1080 / 1350;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}

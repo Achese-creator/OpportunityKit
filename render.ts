@@ -1,6 +1,7 @@
 // Server-side HTML for brief pages. Every pasted or AI-produced string goes through esc(),
 // so it is only ever shown as plain text.
 import { FIELD_KEYS, UNSTATED_KEYS, checkLink, type Analysis, type FieldKey, type RuleStatus, type Status, type StoredFields, type StoredRule, type Unstated } from './extract';
+import { checkSignals, organiserQuestions, type Question, type Signal } from './signals';
 
 export const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -251,13 +252,78 @@ function timelineSection(f: StoredFields['deadline'], title: string | null, brie
 </section>`;
 }
 
-// Hidden until brief.js has wired the buttons, so no button is ever shown dead.
-function shareSection(title: string | null, f: StoredFields['deadline'], url: string | null): string {
-  return `<section class="share" aria-labelledby="f-share"${urlAttr(url)} data-title="${esc(title ?? '')}" data-deadline="${esc(f.value ?? '')}" data-deadline-status="${f.status}" hidden>
+// What the WhatsApp card may show: public brief data only. Eligibility answers and results never leave the browser,
+// and only verified requirements are listed, so the card never repeats a requirement the announcement does not support.
+export type CardData = {
+  briefId: string; title: string | null; organisation: string | null; type: string | null;
+  deadline: string | null; deadlineStatus: Status; requirements: string[] | null; moreRequirements: number; url: string | null;
+};
+export const CARD_REQUIREMENTS = 3;
+
+export function cardData(fields: StoredFields, analysis: Analysis | null, briefId: string, url: string | null): CardData {
+  const mandatory = analysis ? analysis.rules.filter((r) => r.mandatory && r.status === 'verified').map((r) => r.requirement) : null;
+  return {
+    briefId,
+    title: fields.title.value,
+    organisation: fields.organisation.value,
+    type: fields.type.value,
+    deadline: fields.deadline.value,
+    deadlineStatus: fields.deadline.status,
+    requirements: mandatory === null ? null : mandatory.slice(0, CARD_REQUIREMENTS),
+    moreRequirements: mandatory === null ? 0 : Math.max(0, mandatory.length - CARD_REQUIREMENTS),
+    url,
+  };
+}
+
+// Hidden until brief.js has wired the buttons, so no button is ever shown dead. The card's data goes in one attribute,
+// which the browser turns into the picture (card.js). The card button and its picture are only shown once it is drawn.
+function shareSection(title: string | null, f: StoredFields['deadline'], url: string | null, card: CardData): string {
+  return `<section class="share" aria-labelledby="f-share"${urlAttr(url)} data-title="${esc(title ?? '')}" data-deadline="${esc(f.value ?? '')}" data-deadline-status="${f.status}" data-brief="${esc(card.briefId)}" data-card="${esc(JSON.stringify(card))}" hidden>
 <h2 class="label" id="f-share">Share this brief</h2>
 <button type="button" class="btn alt" id="copy">Copy link</button>
 <a class="btn" id="whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
 <p id="copy-status" role="status" aria-live="polite"></p>
+<div class="card-tool" id="card-tool">
+<p class="caption">A picture with the title, deadline and address, made in your browser. Nothing is sent anywhere.</p>
+<button type="button" class="btn alt" id="card-make" aria-controls="card-out">Make a card for WhatsApp</button>
+<div id="card-out" class="card-out" hidden>
+<canvas id="card-canvas" class="card-canvas" width="1080" height="1350" role="img" aria-label="WhatsApp card for this brief"></canvas>
+<div class="card-actions">
+<button type="button" class="btn" id="card-share">Share image</button>
+<button type="button" class="btn alt" id="card-download">Download image</button>
+</div>
+</div>
+<p id="card-status" class="caption" role="status" aria-live="polite"></p>
+</div>
+</section>`;
+}
+
+// "Check before you apply": plain-code signals. Each quotation is an exact sentence from the announcement and is labelled as one.
+// The one signal with no quotation (no organiser named) shows an explanation instead, in its own style.
+function signalsSection(signals: Signal[]): string {
+  if (signals.length === 0) return '';
+  const items = signals.map((s) => `<li class="signal" data-signal="${esc(s.id)}">
+<p class="signal-title">${esc(s.title)}</p>
+<p class="signal-check">${esc(s.check)}</p>
+${s.quote === undefined ? `<p class="signal-note">${esc(s.note ?? '')}</p>` : `<p class="signal-source">From the announcement</p>\n<blockquote class="signal-quote">${esc(s.quote)}</blockquote>`}
+</li>`).join('');
+  return `<section class="field signals" id="signals" aria-labelledby="f-signals">
+<h2 class="label" id="f-signals">Check before you apply</h2>
+<p class="caption">These are signals found in the announcement. They are not proof that anything is wrong, and some real opportunities have them. Check the original source.</p>
+<ul class="signal-list">${items}</ul>
+</section>`;
+}
+
+// "Ask the organiser": the browser (questions.js) builds the copied message from these items, so the copy and the list always match.
+function askSection(questions: Question[], title: string | null): string {
+  if (questions.length === 0) return '';
+  return `<section class="field organiser" id="organiser" aria-labelledby="f-ask" data-title="${esc(title ?? '')}">
+<h2 class="label" id="f-ask">Ask the organiser</h2>
+<p class="caption">Things the announcement does not say. Copy them into a message to the organiser.</p>
+<ol class="organiser-list" id="organiser-list">${questions.map((q) => `<li>${esc(q.text)}</li>`).join('')}</ol>
+<button type="button" class="btn alt" id="organiser-copy">Copy questions</button>
+<p id="organiser-status" class="caption" role="status" aria-live="polite"></p>
+<textarea id="organiser-text" class="copy-text" rows="8" readonly hidden aria-label="Questions to copy"></textarea>
 </section>`;
 }
 
@@ -291,8 +357,8 @@ export function renderBrief(row: BriefRow, baseUrl: string | null = null): strin
   // Only briefs with eligibility data (format version 2) can be checked; older ones say so.
   const analysis = row.analysis_json === null ? null : loadAnalysis(row.analysis_json);
   // Order: title, organisation, type, deadline (with its quote), "Can I apply?", application link with any fee warning,
-  // document checklist, timeline, sharing, source evidence and the original, then the disclaimer. Older briefs have no
-  // eligibility, fee or document data, so those parts are left out rather than shown empty.
+  // "Check before you apply", "Ask the organiser", document checklist, timeline, sharing, source evidence and the original,
+  // then the disclaimer. Older briefs have no eligibility, fee or document data, so those parts are left out rather than shown empty.
   // The page always has exactly one h1: the title when there is one, otherwise a plain "Opportunity brief" heading.
   const body = `${title === null ? '<h1 class="sr-only">Opportunity brief</h1>\n' : ''}<div class="summary">
 <dl class="brief-head">
@@ -306,9 +372,11 @@ ${fieldSection('deadline', fields, row.original_text, true)}
 ${analysis ? checkPanel(analysis.rules, analysis.unstated) : NO_ELIGIBILITY}
 ${fieldSection('application_link', fields, row.original_text)}
 ${analysis ? feeSection(analysis.fees) : ''}
+${analysis ? signalsSection(checkSignals(row.original_text, fields)) : ''}
+${analysis ? askSection(organiserQuestions(analysis, fields), title) : ''}
 ${analysis ? documentsSection(analysis, row.id) : ''}
 ${timelineSection(fields.deadline, title, row.id, publicUrl)}
-${shareSection(title, fields.deadline, publicUrl)}
+${shareSection(title, fields.deadline, publicUrl, cardData(fields, analysis, row.id, publicUrl))}
 ${sourceEvidence(fields, analysis)}
 <details class="original">
 <summary>Full original announcement</summary>

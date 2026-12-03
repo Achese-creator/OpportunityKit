@@ -44,6 +44,10 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
   await page.goto('http://page.test/page', { waitUntil: 'networkidle' });
   // Open everything that starts collapsed or hidden, so it is measured too.
   await page.evaluate(() => { document.querySelectorAll('details').forEach((d) => { d.open = true; }); document.getElementById('open-check')?.click(); document.getElementById('delete')?.removeAttribute('hidden'); document.getElementById('delete-confirm')?.removeAttribute('hidden'); });
+  // Draw the WhatsApp card (brief pages only) so its canvas is measured too.
+  if (await page.$('#card-make')) await page.click('#card-make');
+  // Set PW_SHOTS to a folder to keep a picture of the drawn card (for a person to look at).
+  if (process.env.PW_SHOTS && await page.$('#card-canvas')) await (await page.$('#card-canvas')).screenshot({ path: join(process.env.PW_SHOTS, `card-${width}.png`) });
   const issues = await page.evaluate((width) => {
     const out = [];
     const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r, g, b, a }; };
@@ -72,6 +76,17 @@ for (const [name, body] of Object.entries(pages)) for (const width of [360, 1440
       if (e.tagName === 'A' && e.closest('p, li') && !e.classList.contains('btn')) continue; // a link inside a sentence is exempt
       const h = e.getBoundingClientRect().height;
       if (h < 43.5) out.push(`touch target ${h.toFixed(1)}px tall: ${e.tagName}.${e.className} "${(e.textContent || '').trim().slice(0, 24)}"`);
+    }
+    const card = document.getElementById('card-canvas');
+    if (card && card.getBoundingClientRect().height > 0) {
+      const r = card.getBoundingClientRect();
+      if (r.width > width - 32) out.push(`card canvas is ${r.width.toFixed(0)}px wide on a ${width}px screen`);
+      // Painted means more than the plain paper background is on the canvas.
+      const ctx = card.getContext('2d');
+      const data = ctx.getImageData(0, 0, card.width, card.height).data;
+      let ink = 0;
+      for (let i = 0; i < data.length; i += 4 * 97) if (data[i] < 200) ink++;
+      if (ink < 200) out.push('card canvas is blank: the card was not drawn');
     }
     for (const e of document.querySelectorAll('textarea, .btn.alt, .choice')) {
       if (!shown(e)) continue;
